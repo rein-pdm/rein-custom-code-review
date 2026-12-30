@@ -20,7 +20,7 @@ const check = await customCodeReview(pr=pr, scope=`code`);
 
 The caller reads three answers:
 
-- `blocking`: `true` when a Critical line exists, else `false`.
+- `blocking`: `yes` when a Critical line exists, else `no`.
 - `critical`: one line for each new part that a library provides, or `-`.
 - `others`: one line for each moved or edited part, and each not-checked line, or `-`.
 
@@ -35,7 +35,11 @@ The agent writes a proof of each custom part. `scripts/check-proof.mjs` checks t
 - The program cannot prove that the agent ran `scripts/check-proof.mjs`. It checks the proof file, not the run.
 - Any removed line is accepted as `old`. A wrong `old` lowers a Critical line to a Major line.
 - `checked` names the libraries the agent looked at: the standard library and the repo's dependencies. The program does not search other libraries.
-- A file with no patch, such as a binary file, is not read. A pull request with more than the diff limit is not read in full. Each case gives a not-checked line.
+- The agent can leave out a custom part, or drop a refused part. The script checks only the parts in the proof.
+- An edit that only adds lines has no removed line, so it counts as a new part.
+- The script cannot read a file that GitHub gives with no patch, such as a large file. The added lines of that file give a not-checked line.
+- A part in a file with no patch is refused, which also gives a not-checked line. Code that moves out of such a file counts as new.
+- GitHub cuts a diff that is over its size limit. The cut gives a not-checked line.
 
 ## Test
 

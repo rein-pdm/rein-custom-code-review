@@ -30,9 +30,9 @@ export default function proof_task({ pr }: Input) {
        While refused is not empty, correct the refused parts in proof.json and
        run again. Never remove a part. Run at most three times.
     5. If the script does not start, answer blocking false, critical -, refused
-       -, and others "Major: libs: not checked: the script did not start. Run
-       code: <id>", where <id> is the rein run id, or the output of
+       false, and others "Major: libs: not checked: the script did not start.
+       Run code: <id>", where <id> is the rein run id, or the output of
        date +%s-$$ when there is none. Never write a local path there.
-    Answer the whole Check struct as one JSON object with every field, copied
-    from the last run of the script.`;
+    Answer the whole Check struct as one JSON object with every field, from the
+    last run of the script. Copy blocking, critical and others as they are.`;
 }

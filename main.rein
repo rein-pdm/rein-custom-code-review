@@ -8,9 +8,8 @@ interface Input {
 }
 
 interface Check {
-  /** The refused field of the last run of the script: one reason per line,
-   * or -. */
-  refused: string;
+  /** Does the refused list of the last run of the script hold a reason? */
+  refused: boolean;
   /** The blocking field of the last run of the script: true or false. */
   blocking: boolean;
   /** The critical field of the last run of the script, copied as it is. */
@@ -35,6 +34,19 @@ export default async function main({ pr, scope }: Input) {
   /** The last run of the script, as the agent copies it. */
   const check: Check = await request(proof_task(pr=pr));
 
-  return `Answer blocking as the blocking field of check, critical as
-    ${check.critical}, and others as ${check.others}. Copy each one as it is.`;
+  if (check.blocking) {
+    return `Answer blocking yes, critical as ${check.critical}, and others as
+      ${check.others}. Copy each line as it is.`;
+  }
+
+  if (check.refused) {
+    return `Answer blocking no, critical as ${check.critical}, and others as
+      ${check.others}. Copy each line as it is. When others is -, answer
+      others "Major: libs: not checked: a part of the proof is refused. Run
+      code: <id>", where <id> is the rein run id:
+      a refused proof is never a clean result.`;
+  }
+
+  return `Answer blocking no, critical as ${check.critical}, and others as
+    ${check.others}. Copy each line as it is.`;
 }

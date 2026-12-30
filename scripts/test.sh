@@ -14,12 +14,14 @@ walk() {
 line='Critical: libs: retry.ts:3: retry loop: p-retry provides it. Fix: use p-retry.'
 walk "pictures and docs ask nothing" pictures_docs '"kind":"done"'
 walk "code asks for the proof" code '"key":"main.check"'
-walk "no custom code gives -" code 'and others as -.' \
-  --answer 'main.check={"refused":"-","blocking":false,"critical":"-","others":"-"}'
+walk "no custom code gives -" code 'Answer blocking no, critical as -, and others as\n-.' \
+  --answer 'main.check={"refused":false,"blocking":false,"critical":"-","others":"-"}'
 walk "a finding reaches the caller" code "$line" \
-  --answer "main.check={\"refused\":\"-\",\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
-walk "a refused proof reaches the caller" code 'and others as -.' \
-  --answer 'main.check={"refused":"part 1 is refused: x","blocking":false,"critical":"-","others":"-"}'
+  --answer "main.check={\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
+walk "a finding blocks" code 'Answer blocking yes' \
+  --answer "main.check={\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
+walk "a refused proof is never clean" code 'a refused proof is never a clean result' \
+  --answer 'main.check={"refused":true,"blocking":false,"critical":"-","others":"-"}'
 
 node scripts/test-check-proof.mjs || fail=1
 
