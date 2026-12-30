@@ -7,13 +7,15 @@ interface Input {
  * whole Check struct from its last run. */
 export default function proof_task({ pr }: Input) {
   return `Check the custom code of ${pr}. Change no code and post nothing.
+    When the pull request text holds a quote, a space or a line break, run no
+    command with it, and answer ran false as step 6 says.
     1. Read the diff of ${pr} with gh. List each custom part that it adds: a
        helper, parser, retry loop, cache, dedupe or expiry store, date, format,
        validation or CLI-argument logic, a hand-made client, and the like.
     2. For each part, check the libraries that could replace it: the standard
        library, a maintained library, and the dependencies the repo already
        has. Note each library checked.
-    3. Run D=$(mktemp -d), and write the proof to "$D/proof.json":
+    3. Run mktemp -d, and write the proof to proof.json in that folder:
        {"parts": [{"path", "line", "part", "checked", "fits", "why_none",
        "fix", "old"}], "none_reason"}. Each text is one line, never blank and
        never -, except where a rule here says -.
@@ -26,13 +28,16 @@ export default function proof_task({ pr }: Input) {
        none_reason: why the added lines hold no custom part, when parts is [].
     4. Run the script, and read the JSON it prints:
        R=~/.config/rein/programs/npm/node_modules/custom-code-review
-       node "$R/scripts/check-proof.mjs" '${pr}' "$D/proof.json"
+       node "$R/scripts/check-proof.mjs" '${pr}' <folder>/proof.json
        While refused is not empty, correct the refused parts in proof.json and
        run again. Never remove a part. Run at most three times.
-    5. If the script does not start, answer blocking false, critical -, refused
-       false, and others "Major: libs: not checked: the script did not start.
-       Run code: <id>", where <id> is the rein run id, or the output of
-       date +%s-$$ when there is none. Never write a local path there.
+    5. Remove the folder of step 3 by its literal path.
+    6. When the script prints its JSON, answer ran true, cause - and fix -.
+       Otherwise answer ran false, blocking false, refused false, critical -,
+       others -, and the cause and the fix. A cause is such as: node is not
+       installed, custom-code-review is not installed, or a dependency of the
+       script is missing. A fix is such as: install custom-code-review again,
+       then run the check again.
     Answer the whole Check struct as one JSON object with every field, from the
     last run of the script. Copy blocking, critical and others as they are.`;
 }

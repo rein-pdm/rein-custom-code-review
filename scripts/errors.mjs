@@ -1,0 +1,118 @@
+// Every error of check-proof.mjs, one type each. `message` and `fix` go into
+// the not-checked line that the caller posts, so they hold no local path and
+// no raw text of a tool. `detail` holds the raw cause, for stderr only.
+
+const AGAIN = "then run the check again.";
+const SHOWN = 10;
+
+export class CheckError extends Error {
+  /** The reasons that the agent must correct in the proof. */
+  refused = [];
+  constructor(message, fix, detail = message) {
+    super(message);
+    this.fix = fix;
+    this.detail = detail;
+  }
+  /** The format of a not-checked line: the same as in main.rein. */
+  toLine(runCode) {
+    return `Major: libs: not checked: ${this.message} (run code ${runCode}). Fix: ${this.fix}`;
+  }
+}
+
+export class NotPullRequestError extends CheckError {
+  name = "NotPullRequestError";
+  constructor(pr) {
+    super(
+      "the pull request is not a github.com link or owner/repo#number",
+      `give the link of the pull request, ${AGAIN}`,
+      `not a pull request: ${pr}`,
+    );
+  }
+}
+
+const GH_CAUSES = [
+  [/HTTP 404/, "GitHub did not find the pull request, or this account cannot read it", "check the link and the access"],
+  [/HTTP 401|gh auth login/, "gh is not signed in to GitHub", "run gh auth login"],
+  [/rate limit|HTTP 429/i, "the GitHub rate limit is used up", "wait for the limit to reset"],
+  [/ENOENT/, "gh is not installed", "install gh"],
+];
+
+/** A gh call failed. */
+export class GhError extends CheckError {
+  name = "GhError";
+  constructor(cause) {
+    const detail = String(cause.stderr || cause.message);
+    const known = GH_CAUSES.find(([pattern]) => pattern.test(detail));
+    const [, message, fix] = known ?? [, "gh could not read the pull request", "find the cause on stderr by the run code"];
+    super(message, `${fix}, ${AGAIN}`, detail);
+  }
+}
+
+export class InvalidJsonError extends CheckError {
+  name = "InvalidJsonError";
+  constructor(cause) {
+    super("GitHub gave an answer that is not JSON", `run gh api by hand to see the answer, ${AGAIN}`, cause.message);
+  }
+}
+
+export class BadShapeError extends CheckError {
+  name = "BadShapeError";
+  constructor(cause) {
+    super("GitHub gave an answer without the needed fields", `update custom-code-review, ${AGAIN}`, cause.message);
+  }
+}
+
+export class IncompleteFileListError extends CheckError {
+  name = "IncompleteFileListError";
+  constructor(read, expected) {
+    super(`GitHub listed ${read} of ${expected} changed files`, "split the pull request, or review the other files by hand.");
+  }
+}
+
+/** The proof, or a part of it, is refused. */
+export class RefusedProofError extends CheckError {
+  name = "RefusedProofError";
+  constructor(refused, detail) {
+    super(`the custom-code check gave no valid result: ${refused.join("; ")}`, `correct the proof, ${AGAIN}`, detail);
+    this.refused = refused;
+  }
+}
+
+const FILE_CAUSES = {
+  ENOENT: "the proof file is missing",
+  EACCES: "the proof file has no read permission",
+  EISDIR: "the proof file is a folder",
+};
+
+/** The proof file cannot be read, or it is not JSON. */
+export class ProofFileError extends RefusedProofError {
+  name = "ProofFileError";
+  constructor(cause) {
+    const reason = cause instanceof SyntaxError ? "the proof file is not JSON" : FILE_CAUSES[cause.code];
+    super([reason ?? "the proof file cannot be read"], cause.message);
+  }
+}
+
+/** GitHub did not show each added line. */
+export class UnreadLinesError extends CheckError {
+  name = "UnreadLinesError";
+  constructor(read, added, files) {
+    const rest = files.length > SHOWN ? ` and ${files.length - SHOWN} more` : "";
+    const names = `. GitHub did not show the changes of these files: ${files.slice(0, SHOWN).join(", ")}${rest}`;
+    super(
+      `only ${read} of ${added} added lines were read${files.length ? names : ""}`,
+      "review the other lines by hand, or split the pull request.",
+    );
+  }
+}
+
+/** A failure with no type of its own: a defect of the script. */
+export class UnexpectedError extends CheckError {
+  name = "UnexpectedError";
+  constructor(cause) {
+    super("the script has a defect", "report the cause on stderr to rein-pdm/rein-custom-code-review.", cause?.stack ?? String(cause));
+  }
+  static from(e) {
+    return e instanceof CheckError ? e : new UnexpectedError(e);
+  }
+}

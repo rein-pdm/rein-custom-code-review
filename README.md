@@ -24,7 +24,7 @@ The caller reads three answers:
 - `critical`: one line for each new part that a library provides, or `-`.
 - `others`: one line for each moved or edited part, and each not-checked line, or `-`.
 
-A not-checked line ends with `Run code: <id>`. The id is the session id, or the time and process id when no session is set.
+A not-checked line holds a run code, such as `(run code <id>)`. It finds the run and the cause on stderr. The id is the session id, or the time and process id when no session is set.
 
 The agent writes a proof of each custom part. `scripts/check-proof.mjs` checks the proof against the pull request diff and prints the answers.
 
@@ -33,13 +33,13 @@ The agent writes a proof of each custom part. `scripts/check-proof.mjs` checks t
 ## Known limits
 
 - The program cannot prove that the agent ran `scripts/check-proof.mjs`. It checks the proof file, not the run.
-- Any removed line is accepted as `old`. A wrong `old` lowers a Critical line to a Major line.
-- `checked` names the libraries the agent looked at: the standard library and the repo's dependencies. The program does not search other libraries.
+- `old` is the line that the agent says the part came from. The script accepts any removed line. A wrong `old` lowers a Critical line to a Major line.
+- `checked` is the list of libraries that the agent gives. The script does not check that the agent looked at them.
 - The agent can leave out a custom part, or drop a refused part. The script checks only the parts in the proof.
 - An edit that only adds lines has no removed line, so it counts as a new part.
-- The script cannot read a file that GitHub gives with no patch, such as a large file. The added lines of that file give a not-checked line.
-- A part in a file with no patch is refused, which also gives a not-checked line. Code that moves out of such a file counts as new.
-- GitHub cuts a diff that is over its size limit. The cut gives a not-checked line.
+- GitHub shows no changes for some files, such as a large file, and cuts a diff over its size limit. The lines that the script cannot read give a not-checked line. A part in such a file is refused, and code that moves out of it counts as new.
+- The program runs the script from the global install folder of Rein. Install it with `-g`.
+- The script needs a `gh` that has `gh api --slurp`.
 
 ## Test
 
@@ -49,8 +49,6 @@ Install the dependencies first. The tests need `node_modules`.
 pnpm install --frozen-lockfile
 bash scripts/test.sh
 ```
-
-The dependencies are exact: `parse-diff` 0.14.0 and `zod` 4.6.7. [pnpm-lock.yaml](pnpm-lock.yaml) pins them.
 
 ## License
 

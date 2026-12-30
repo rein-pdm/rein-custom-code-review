@@ -2,7 +2,7 @@
 // call reaches GitHub. Run: node scripts/test-check-proof.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,28 +11,38 @@ const SCRIPT = new URL("./check-proof.mjs", import.meta.url).pathname;
 const ADD = "@@ -1,2 +1,3 @@\n ctx\n-x\n+y\n+z\n\\ No newline at end of file";
 const GH = `#!/bin/sh
 echo "$*" >> "$STUB_DIR/calls"
-[ -f "$STUB_DIR/fail" ] && { echo "boom at $HOME/secret" >&2; exit 1; }
+[ -f "$STUB_DIR/fail" ] && { cat "$STUB_DIR/fail" >&2; exit 1; }
 case "$*" in *"/files"*) cat "$STUB_DIR/files.json" ;; *) cat "$STUB_DIR/pr.json" ;; esac
 `;
 
-/** Run the script with the given pull request, files and proof. A missing proof file is a path that does not exist. */
-function run({ pr = "o/r#7", pull, files = [], proof, fail = false, env = {} }) {
+// The findings format of the caller: severity, check, place or "not checked", problem, fix.
+const LINES = /^(-|((Critical|Major|Minor)( \([^)\n]+\))?: [a-z0-9-]+: (not checked|[^\s:]+(:[0-9]+)?): [^\n]+ Fix: [^\n]+(\n|$))+)$/;
+
+/**
+ * Run the script with the given pull request, files and proof. A missing proof file is a path that does not exist.
+ * `fail` is what gh writes to stderr before it fails.
+ */
+function run({ pr = "o/r#7", pull, files = [], proof, fail, env = {}, rawFiles, prepare }) {
   const dir = mkdtempSync(join(tmpdir(), "check-proof-"));
   writeFileSync(join(dir, "gh"), GH, { mode: 0o755 });
   writeFileSync(join(dir, "pr.json"), JSON.stringify(pull ?? {}));
-  writeFileSync(join(dir, "files.json"), JSON.stringify([files]));
-  if (fail) writeFileSync(join(dir, "fail"), "");
+  writeFileSync(join(dir, "files.json"), rawFiles ?? JSON.stringify([files]));
+  if (fail) writeFileSync(join(dir, "fail"), fail);
   const proofPath = join(dir, "proof.json");
   if (typeof proof === "string") writeFileSync(proofPath, proof);
   else if (proof !== undefined) writeFileSync(proofPath, JSON.stringify(proof));
+  prepare?.(proofPath);
   const res = spawnSync(process.execPath, [SCRIPT, pr, proofPath], {
     encoding: "utf8",
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STUB_DIR: dir, CLAUDE_CODE_SESSION_ID: "run-1", ...env },
   });
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout.trimEnd().split("\n").length, 1, "one JSON line on stdout");
+  const answer = JSON.parse(res.stdout);
+  assert.match(answer.critical, LINES);
+  assert.match(answer.others, LINES);
   const calls = existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8").trim().split("\n").filter(Boolean) : [];
-  return { ...JSON.parse(res.stdout), calls, stderr: res.stderr, stdout: res.stdout };
+  return { ...answer, calls, stderr: res.stderr, stdout: res.stdout };
 }
 
 const pull = { additions: 2, changed_files: 1 };
@@ -57,7 +67,7 @@ test("a moved part is Major in others and does not block", () => {
   const r = run({ pull, files: one, proof: proof([good({ line: 3, old: "a.ts:2", part: "moved" })]) });
   assert.equal(r.blocking, false);
   assert.equal(r.critical, "-");
-  assert.equal(r.others, "Major: libs: a.ts:3, moved or edited from a.ts:2: moved: lodash provides it. Fix: use lodash");
+  assert.equal(r.others, "Major: libs: a.ts:3: moved, moved or edited from a.ts:2: lodash provides it. Fix: use lodash");
 });
 test("a part that no library fits is accepted with no line", () => {
   const r = run({ pull, files: one, proof: proof([good({ fits: "-", why_none: "no library does this" })]) });
@@ -77,7 +87,7 @@ test("an accepted Critical stays next to a refused part", () => {
   assert.equal(r.blocking, true);
   assert.equal(r.critical, CRITICAL);
   assert.equal(r.refused.length, 1);
-  assert.match(r.others, /Major: libs: not checked: a part of the proof is refused\. Run code: run-1$/);
+  assert.match(r.others, /^Major: libs: not checked: .*part 2 \(a\.ts:9\) is refused: .* \(run code run-1\)\. Fix: correct the proof, then run the check again\.$/);
 });
 test("a non-ASCII path is matched as it is", () => {
   const files = [{ filename: "ünï/ファイル.ts", patch: ADD }];
@@ -87,24 +97,24 @@ test("a non-ASCII path is matched as it is", () => {
 
 // Refusals of a part
 const refusals = [
-  ["empty checked", good({ checked: [] }), "part 1 is refused: checked has no library"],
-  ["fits not in checked", good({ fits: "x" }), "part 1 is refused: fits is not one of checked"],
-  ["no fits and no why_none", good({ fits: "-", why_none: "-" }), "part 1 is refused: no library fits and no reason is given"],
-  ["no fits and blank why_none", good({ fits: "-", why_none: " " }), "part 1 is refused: no library fits and no reason is given"],
-  ["fits and no fix", good({ fix: "-" }), "part 1 is refused: a library fits and no fix is given"],
-  ["fits and blank fix", good({ fix: "" }), "part 1 is refused: a library fits and no fix is given"],
-  ["a - among checked", good({ checked: ["-"], fits: "-", why_none: "x" }), "part 1 is refused: a needed text is blank or -"],
-  ["a line break in a text", good({ part: "a\nb" }), "part 1 is refused: a text has a line break"],
-  ["a line that is not added", good({ line: 1 }), "part 1 is refused: path and line are not an added line of the diff"],
-  ["a path that is not in the diff", good({ path: "b.ts" }), "part 1 is refused: path and line are not an added line of the diff"],
-  ["old is a context line", good({ old: "a.ts:1" }), "part 1 is refused: old is not a removed line of the diff"],
+  ["empty checked", good({ checked: [] }), "part 1 is refused: checked must name one library or more"],
+  ["fits not in checked", good({ fits: "x" }), "part 1 (a.ts:2) is refused: fits is not one of checked"],
+  ["no fits and no why_none", good({ fits: "-", why_none: "-" }), "part 1 (a.ts:2) is refused: no library fits and no reason is given"],
+  ["no fits and blank why_none", good({ fits: "-", why_none: " " }), "part 1 (a.ts:2) is refused: no library fits and no reason is given"],
+  ["fits and no fix", good({ fix: "-" }), "part 1 (a.ts:2) is refused: a library fits and no fix is given"],
+  ["fits and blank fix", good({ fix: "" }), "part 1 (a.ts:2) is refused: a library fits and no fix is given"],
+  ["a - among checked", good({ checked: ["-"], fits: "-", why_none: "x" }), "part 1 is refused: checked item 1 must not be blank or -"],
+  ["a line break in a text", good({ part: "a\nb" }), "part 1 is refused: part must have no line break"],
+  ["a line that is not added", good({ line: 1 }), "part 1 (a.ts:1) is refused: path and line are not an added line of the diff"],
+  ["a path that is not in the diff", good({ path: "b.ts" }), "part 1 (b.ts:2) is refused: path and line are not an added line of the diff"],
+  ["old is a context line", good({ old: "a.ts:1" }), "part 1 (a.ts:2) is refused: old is not a removed line of the diff"],
 ];
 for (const [name, part, want] of refusals) {
   test(`refuses ${name}`, () => {
     const r = run({ pull, files: one, proof: proof([part]) });
     assert.deepEqual(r.refused, [want]);
     assert.equal(r.blocking, false);
-    assert.match(r.others, /not checked: a part of the proof is refused\. Run code: run-1$/);
+    assert.ok(r.others.startsWith(`Major: libs: not checked: the custom-code check gave no valid result: ${want} (run code run-1).`), r.others);
   });
 }
 test("empty parts with no none_reason refuse when the diff adds lines", () => {
@@ -125,8 +135,8 @@ test("a diff with no added lines needs no parts", () => {
 // Refusals of the whole proof
 test("a missing proof file is refused as a whole", () => {
   const r = run({ pull, files: one, proof: undefined });
-  assert.deepEqual(r.refused, ["the proof file is missing or unreadable"]);
-  assert.match(r.others, /not checked: the proof is refused as a whole\. Run code: run-1$/);
+  assert.deepEqual(r.refused, ["the proof file is missing"]);
+  assert.match(r.others, /not checked: .*: the proof file is missing \(run code run-1\)\. Fix: /);
 });
 test("a proof that is not JSON is refused as a whole", () => {
   const r = run({ pull, files: one, proof: "{" });
@@ -134,13 +144,13 @@ test("a proof that is not JSON is refused as a whole", () => {
 });
 test("a proof with no parts list is refused as a whole", () => {
   const r = run({ pull, files: one, proof: { none_reason: "-" } });
-  assert.deepEqual(r.refused, ["the proof has no parts list"]);
+  assert.deepEqual(r.refused, ["parts must be a list"]);
 });
 test("one part of the wrong shape keeps the accepted Critical", () => {
   const r = run({ pull, files: one, proof: proof([good(), { path: 5 }]) });
   assert.equal(r.critical, CRITICAL);
   assert.equal(r.blocking, true);
-  assert.deepEqual(r.refused, ["part 2 is refused: Invalid input: expected string, received number"]);
+  assert.deepEqual(r.refused, ["part 2 is refused: path must be a text"]);
 });
 
 // The diff and the reads
@@ -151,7 +161,7 @@ test("a file with no patch and 0 additions next to a clean file is clean", () =>
 });
 test("a file with no patch while the pull request adds more is not checked", () => {
   const r = run({ pull: { additions: 3, changed_files: 2 }, files: [...one, { filename: "b.png" }], proof: proof([good()]) });
-  assert.match(r.others, /^Major: libs: not checked: 2 of 3 added lines are in the diff; files with no patch: b\.png\. Run code: run-1$/);
+  assert.match(r.others, /^Major: libs: not checked: only 2 of 3 added lines were read\. GitHub did not show the changes of these files: b\.png \(run code run-1\)\. Fix: /);
 });
 test("a no-newline marker next to one unread added line is not counted as a line", () => {
   const r = run({ pull: { additions: 3, changed_files: 2 }, files: [...one, { filename: "b.bin" }], proof: proof([]) });
@@ -164,25 +174,62 @@ test("the no-newline marker is not a line of the diff", () => {
 test("more than ten files with no patch are shortened", () => {
   const files = Array.from({ length: 12 }, (_, i) => ({ filename: `f${i}.png` }));
   const r = run({ pull: { additions: 1, changed_files: 12 }, files, proof: proof([]) });
-  assert.match(r.others, /files with no patch: f0\.png, .*f9\.png and 2 more\. Run code/);
+  assert.match(r.others, /these files: f0\.png, .*f9\.png and 2 more \(run code/);
 });
 test("a cut file list is not checked", () => {
   const r = run({ pull: { additions: 2, changed_files: 2 }, files: one, proof: proof([good()]) });
-  assert.match(r.others, /the file list of the pull request is empty or incomplete/);
+  assert.match(r.others, /not checked: GitHub listed 1 of 2 changed files/);
 });
 test("an empty file list is not checked", () => {
   const r = run({ pull: { additions: 0, changed_files: 0 }, files: [], proof: proof([]) });
-  assert.match(r.others, /the file list of the pull request is empty or incomplete/);
+  assert.match(r.others, /not checked: GitHub listed 0 of 0 changed files/);
 });
-test("a failed read is not checked, with the cause on stderr only", () => {
-  const r = run({ pull, files: one, proof: proof([good()]), fail: true });
-  assert.equal(r.others, "Major: libs: not checked: the pull request could not be read. Run code: run-1");
-  assert.match(r.stderr, /boom at/);
-  assert.ok(!r.stdout.includes("secret") && !r.stdout.includes("/"), "no path on stdout");
+const reads = [
+  ["an unknown cause", "boom at /home/secret", /gh could not read the pull request .*stderr/],
+  ["a 404", "gh: Not Found (HTTP 404)", /did not find the pull request, or this account cannot read it/],
+  ["no sign-in", "To get started, please run: gh auth login", /gh is not signed in/],
+  ["a used rate limit", "API rate limit exceeded (HTTP 403)", /the GitHub rate limit is used up/],
+];
+for (const [name, fail, want] of reads) {
+  test(`a read that fails with ${name} is not checked, with the raw cause on stderr only`, () => {
+    const r = run({ pull, files: one, proof: proof([good()]), fail });
+    assert.match(r.others, want);
+    assert.ok(r.stderr.includes(`run-1: GhError: ${fail}`), r.stderr);
+    assert.ok(!r.stdout.includes("secret"), "no raw cause on stdout");
+  });
+}
+test("no gh on the computer is not checked", () => {
+  const r = run({ pull, files: one, proof: proof([good()]), env: { PATH: "/nonexistent" } });
+  assert.match(r.others, /not checked: gh is not installed .* Fix: install gh/);
+});
+test("a GitHub answer that is not JSON is not checked", () => {
+  assert.match(run({ pull, rawFiles: "<html>", proof: proof([good()]) }).others, /an answer that is not JSON/);
+});
+test("a GitHub answer of the wrong shape is not checked", () => {
+  assert.match(run({ pull: { message: "x" }, files: one, proof: proof([good()]) }).others, /an answer without the needed fields/);
+});
+test("a proof path that is a folder is refused as a whole", () => {
+  const r = run({ pull, files: one, prepare: (path) => mkdirSync(path) });
+  assert.deepEqual(r.refused, ["the proof file is a folder"]);
+});
+// root reads each file, so this case needs a normal user.
+if (process.getuid?.() !== 0) {
+  test("a proof file with no read permission is refused as a whole", () => {
+    const r = run({ pull, files: one, proof: proof([good()]), prepare: (path) => chmodSync(path, 0) });
+    assert.deepEqual(r.refused, ["the proof file has no read permission"]);
+  });
+}
+test("a line break in none_reason is refused", () => {
+  const r = run({ pull, files: one, proof: proof([], "a\nb") });
+  assert.deepEqual(r.refused, ["none_reason must have no line break"]);
+});
+test("a path with a space stays one word in the line", () => {
+  const r = run({ pull, files: [{ filename: "my dir/a.ts", patch: ADD }], proof: proof([good({ path: "my dir/a.ts" })]) });
+  assert.equal(r.critical, CRITICAL.replace("a.ts", "my%20dir/a.ts"));
 });
 test("a wrong pull request link makes no call", () => {
   const r = run({ pr: "not-a-pr", pull, files: one, proof: proof([good()]) });
-  assert.equal(r.others, "Major: libs: not checked: the pull request is not a github.com link or owner/repo#number. Run code: run-1");
+  assert.equal(r.others, "Major: libs: not checked: the pull request is not a github.com link or owner/repo#number (run code run-1). Fix: give the link of the pull request, then run the check again.");
   assert.equal(r.calls.length, 0);
 });
 test("a github.com link reads the same pull request as owner/repo#number", () => {
@@ -192,7 +239,7 @@ test("a github.com link reads the same pull request as owner/repo#number", () =>
 });
 test("the run code is the time and the process when no session is set", () => {
   const r = run({ pull: { additions: 3, changed_files: 1 }, files: one, proof: proof([]), env: { CLAUDE_CODE_SESSION_ID: "" } });
-  assert.match(r.others, /Run code: \d+-\d+$/);
+  assert.match(r.others, /\(run code \d+-\d+\)/);
 });
 
 // Load: a pull request with 100 or more files makes the same gh calls as a small one.
@@ -205,13 +252,15 @@ test("100 or more changed files make the same gh calls as a small pull request",
   assert.equal(big.critical, CRITICAL);
 });
 
+// test.sh gives one run code to all its messages.
+const runCode = process.env.RUN_CODE || `${Math.floor(Date.now() / 1000)}-${process.pid}`;
 let failed = 0;
 for (const [name, fn] of cases) {
   try {
     fn();
   } catch (e) {
     failed++;
-    console.error(`FAIL ${name}\n${e.message}`);
+    console.error(`FAIL ${name} (run code ${runCode}): ${e.message}`);
   }
 }
 if (failed) process.exit(1);
