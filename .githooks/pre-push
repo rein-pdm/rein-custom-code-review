@@ -1,7 +1,9 @@
 #!/bin/sh
 RUN_CODE=${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}
 export RUN_CODE
-command -v rein >/dev/null ||
-  { echo "rein not found; install it to push (run code $RUN_CODE)"; exit 1; }
-rein check . || exit $?
-bash "$(dirname "$0")/../scripts/test.sh" || exit $?
+# fail <message>: every failure has the run code, and keeps its exit code.
+fail() { rc=$?; echo "$1 (run code $RUN_CODE)" >&2; exit "$rc"; }
+command -v rein >/dev/null || fail "rein not found; install it to push"
+rein check . || fail "rein check failed: fix the errors above, then push again"
+bash "$(dirname "$0")/../scripts/test.sh" ||
+  fail "the tests failed: fix the FAIL lines above, then push again"
