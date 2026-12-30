@@ -5,6 +5,9 @@
 const AGAIN = "then run the check again.";
 const SHOWN = 10;
 
+/** The format of critical and others. This program owns it, and its callers read it. */
+export const LINES = /^(-|((Critical|Major): libs: (not checked|[^\s:]+:\d+): [^\n]+ Fix: [^\n]+(\n|$))+)$/;
+
 /** Why a proof is refused. A field message follows the name of its field, as in "fix must be a text". */
 export const REFUSED = {
   lineNumber: "must be a line number, 1 or more",
@@ -53,6 +56,11 @@ const GH_CAUSES = [
   [/HTTP 404/, "GitHub did not find the pull request, or this account cannot read it", "check the link and the access"],
   [/HTTP 401|gh auth login/, "gh is not signed in to GitHub", "run gh auth login"],
   [/rate limit|HTTP 429/i, "the GitHub rate limit is used up", "wait for the limit to reset"],
+  // After the rate limit: GitHub also gives HTTP 403 for a used limit.
+  [/HTTP 403/, "GitHub refused this account access to the pull request", "give gh access, such as the SSO sign-in of the organization"],
+  [/HTTP 5\d\d/, "GitHub has a server error", "wait some minutes"],
+  [/error connecting to|dial tcp|no such host/i, "gh cannot reach GitHub", "check the network connection"],
+  [/unknown flag/, "gh is too old for this check", "update gh"],
   [/ENOENT/, "gh is not installed", "install gh"],
 ];
 
@@ -78,6 +86,13 @@ export class BadShapeError extends CheckError {
   name = "BadShapeError";
   constructor(cause) {
     super("GitHub gave an answer without the needed fields", `update custom-code-review, ${AGAIN}`, cause.message);
+  }
+}
+
+export class NoChangedFilesError extends CheckError {
+  name = "NoChangedFilesError";
+  constructor() {
+    super("the pull request has no changed files", `push a change to the pull request, ${AGAIN}`);
   }
 }
 

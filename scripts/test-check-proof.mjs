@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { LINES } from "./errors.mjs";
 
 const SCRIPT = new URL("./check-proof.mjs", import.meta.url).pathname;
 // Old line 2 "-x" is removed; new lines 2 and 3 "+y" and "+z" are added.
@@ -15,9 +16,6 @@ echo "$*" >> "$STUB_DIR/calls"
 case "$*" in *"/files"*) cat "$STUB_DIR/files.json" ;; *) cat "$STUB_DIR/pr.json" ;; esac
 `;
 
-// The findings format of the caller: severity, check, place or "not checked", problem, fix.
-const LINES = /^(-|((Critical|Major|Minor)( \([^)\n]+\))?: [a-z0-9-]+: (not checked|[^\s:]+(:[0-9]+)?): [^\n]+ Fix: [^\n]+(\n|$))+)$/;
-
 /**
  * Run the script with the given pull request, files and proof. A missing proof file is a path that does not exist.
  * `fail` is what gh writes to stderr before it fails.
@@ -26,7 +24,7 @@ function run({ pr = "o/r#7", pull, files = [], proof, fail, env = {}, rawFiles, 
   const dir = mkdtempSync(join(tmpdir(), "check-proof-"));
   writeFileSync(join(dir, "gh"), GH, { mode: 0o755 });
   writeFileSync(join(dir, "pr.json"), JSON.stringify(pull ?? {}));
-  writeFileSync(join(dir, "files.json"), rawFiles ?? JSON.stringify([files]));
+  writeFileSync(join(dir, "files.json"), rawFiles ?? JSON.stringify([files.map((f) => ({ additions: 0, ...f }))]));
   if (fail) writeFileSync(join(dir, "fail"), fail);
   const proofPath = join(dir, "proof.json");
   if (typeof proof === "string") writeFileSync(proofPath, proof);
@@ -160,8 +158,8 @@ test("a file with no patch and 0 additions next to a clean file is clean", () =>
   assert.equal(r.others, "-");
 });
 test("a file with no patch while the pull request adds more is not checked", () => {
-  const r = run({ pull: { additions: 3, changed_files: 2 }, files: [...one, { filename: "b.png" }], proof: proof([good()]) });
-  assert.match(r.others, /^Major: libs: not checked: only 2 of 3 added lines were read\. GitHub did not show the changes of these files: b\.png \(run code run-1\)\. Fix: /);
+  const r = run({ pull: { additions: 3, changed_files: 3 }, files: [...one, { filename: "b.ts", additions: 1 }, { filename: "logo.png" }], proof: proof([good()]) });
+  assert.match(r.others, /^Major: libs: not checked: only 2 of 3 added lines were read\. GitHub did not show the changes of these files: b\.ts \(run code run-1\)\. Fix: /);
 });
 test("a no-newline marker next to one unread added line is not counted as a line", () => {
   const r = run({ pull: { additions: 3, changed_files: 2 }, files: [...one, { filename: "b.bin" }], proof: proof([]) });
@@ -172,23 +170,27 @@ test("the no-newline marker is not a line of the diff", () => {
   assert.equal(r.others, "-");
 });
 test("more than ten files with no patch are shortened", () => {
-  const files = Array.from({ length: 12 }, (_, i) => ({ filename: `f${i}.png` }));
-  const r = run({ pull: { additions: 1, changed_files: 12 }, files, proof: proof([]) });
-  assert.match(r.others, /these files: f0\.png, .*f9\.png and 2 more \(run code/);
+  const files = Array.from({ length: 12 }, (_, i) => ({ filename: `f${i}.ts`, additions: 1 }));
+  const r = run({ pull: { additions: 12, changed_files: 12 }, files, proof: proof([]) });
+  assert.match(r.others, /these files: f0\.ts, .*f9\.ts and 2 more \(run code/);
 });
 test("a cut file list is not checked", () => {
   const r = run({ pull: { additions: 2, changed_files: 2 }, files: one, proof: proof([good()]) });
   assert.match(r.others, /not checked: GitHub listed 1 of 2 changed files/);
 });
-test("an empty file list is not checked", () => {
+test("a pull request with no changed files is not checked", () => {
   const r = run({ pull: { additions: 0, changed_files: 0 }, files: [], proof: proof([]) });
-  assert.match(r.others, /not checked: GitHub listed 0 of 0 changed files/);
+  assert.match(r.others, /not checked: the pull request has no changed files .* Fix: push a change/);
 });
 const reads = [
   ["an unknown cause", "boom at /home/secret", /gh could not read the pull request .*stderr/],
   ["a 404", "gh: Not Found (HTTP 404)", /did not find the pull request, or this account cannot read it/],
   ["no sign-in", "To get started, please run: gh auth login", /gh is not signed in/],
   ["a used rate limit", "API rate limit exceeded (HTTP 403)", /the GitHub rate limit is used up/],
+  ["a refused access", "gh: Resource protected by organization SAML enforcement. (HTTP 403)", /GitHub refused this account access/],
+  ["a server error", "gh: Bad Gateway (HTTP 502)", /GitHub has a server error/],
+  ["no network", "error connecting to api.github.com", /gh cannot reach GitHub/],
+  ["an old gh", "unknown flag: --slurp", /gh is too old for this check .* Fix: update gh/],
 ];
 for (const [name, fail, want] of reads) {
   test(`a read that fails with ${name} is not checked, with the raw cause on stderr only`, () => {

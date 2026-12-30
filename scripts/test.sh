@@ -13,7 +13,7 @@ walk() {
   name=$1 scope=$2 want=$3; shift 3
   out=$(rein step --root . --entry main --json \
     --input pr=o/r#7 --input scope="$scope" "$@" 2>&1)
-  case $out in *"$want"*) ;; *) fail "$name: $out" ;; esac
+  case $out in *"$want"*) ;; *) fail "$name: expected $want, but got: $out" ;; esac
 }
 line='Critical: libs: retry.ts:3: retry loop: p-retry provides it. Fix: use p-retry.'
 walk "pictures and docs ask nothing" pictures_docs '"kind":"done"'
@@ -24,18 +24,22 @@ walk "a finding reaches the caller" code "$line" \
   --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
 walk "a finding blocks" code 'Answer blocking yes' \
   --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
-walk "a refused proof is never clean" code 'A refused proof is never a' \
+walk "a refused proof is never clean" code 'Major: libs: not checked: ' \
   --answer 'main.check={"ran":true,"cause":"no_json","refused":true,"blocking":false,"critical":"-","others":"-"}'
 for cause in unsafe_pr no_node not_installed no_dependency no_json; do
   walk "a script that did not run is never clean: $cause" code 'Major: libs: not checked: ' \
     --answer "main.check={\"ran\":false,\"cause\":\"$cause\",\"refused\":false,\"blocking\":false,\"critical\":\"-\",\"others\":\"-\"}"
 done
 
-node scripts/test-check-proof.mjs || failed=1
+node scripts/test-check-proof.mjs || fail "the check-proof tests did not pass: see the lines above, and check that node is installed"
 
 # The README installs this version from this repository, not an old release.
-pin=$(jq -r '"\(.repository | sub(":"; ".com/")).git#v\(.version)\""' package.json)
-grep -qF "$pin" README.md || fail "README does not install $pin"
+if pin=$(jq -er '"\(.repository | sub(":"; ".com/")).git#v\(.version)\""' package.json); then
+  grep -qF "$pin" README.md ||
+    fail "README does not install $pin: set the version of package.json in its install command"
+else
+  fail "jq did not read package.json: check that jq is installed"
+fi
 
 [ "$failed" -eq 0 ] && echo "ok: custom-code-review tests passed"
 exit "$failed"

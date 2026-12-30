@@ -53,9 +53,11 @@ export default async function main({ pr, scope }: Input) {
   }
 
   if (check.refused) {
-    return `Answer blocking no, critical as ${check.critical}, and others as
-      ${check.others}. Copy each line as it is. A refused proof is never a
-      clean result: when others is -, do the check again.`;
+    return notChecked(cause="refused_proof", lead=`Answer blocking no, critical
+      as ${check.critical}, and others as ${check.others}. Copy each line as it
+      is. When others is -, answer others as this text on one line:`,
+      tail=`Put the output of printenv CLAUDE_CODE_SESSION_ID in place of <id>,
+      or of date +%s-$$ when that is empty.`);
   }
 
   return `Answer blocking no, critical as ${check.critical}, and others as

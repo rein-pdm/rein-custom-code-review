@@ -1,7 +1,7 @@
 interface Input {
-  /** Why the script printed no JSON object. */
+  /** Why the check has no valid result. */
   cause: "unsafe_pr" | "no_node" | "not_installed" | "no_dependency"
-    | "no_json";
+    | "no_json" | "refused_proof";
   /** The text before the line. */
   lead: string;
   /** The text after the line. */
@@ -10,8 +10,9 @@ interface Input {
 
 /**
  * The one text of each failure that only the program can see: the script did
- * not run, so it wrote no line. scripts/errors.mjs holds the script's errors,
- * and its toLine has the same line format.
+ * not run, or the agent did not copy the line of a refused proof.
+ * scripts/errors.mjs holds the script's errors, and its toLine has the same
+ * line format.
  */
 export default function notChecked({ cause, lead, tail }: Input) {
   switch (cause) {
@@ -34,5 +35,9 @@ export default function notChecked({ cause, lead, tail }: Input) {
       Major: libs: not checked: the script printed no
       JSON (run code <id>). Fix: run scripts/check-proof.mjs by hand to see the
       cause on stderr, then run the check again. ${tail}`;
+    case "refused_proof": return `${lead}
+      Major: libs: not checked: the proof was refused
+      (run code <id>). Fix: correct the proof, then run the check
+      again. ${tail}`;
   }
 }

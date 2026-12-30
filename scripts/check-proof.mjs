@@ -10,6 +10,7 @@ import {
   GhError,
   IncompleteFileListError,
   InvalidJsonError,
+  NoChangedFilesError,
   NotPullRequestError,
   ProofFileError,
   REFUSED,
@@ -23,7 +24,12 @@ const LINK = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#].
 const SHORT = /^([\w.-]+)\/([\w.-]+)#(\d+)$/;
 
 const Pull = z.object({ additions: z.number().int().min(0), changed_files: z.number().int().min(0) });
-const File = z.object({ filename: z.string(), previous_filename: z.string().optional(), patch: z.string().optional() });
+const File = z.object({
+  filename: z.string(),
+  previous_filename: z.string().optional(),
+  additions: z.number().int().min(0),
+  patch: z.string().optional(),
+});
 const Pages = z.array(z.array(File));
 
 // A text is one line. A text that is needed is never blank and never "-".
@@ -87,7 +93,8 @@ function readPull({ owner, repo, number }) {
   const api = `repos/${owner}/${repo}/pulls/${number}`;
   const pull = readApi(Pull, api);
   const files = readApi(Pages, "--paginate", "--slurp", `${api}/files?per_page=100`).flat();
-  if (files.length === 0 || files.length !== pull.changed_files) {
+  if (files.length === 0 && pull.changed_files === 0) throw new NoChangedFilesError();
+  if (files.length !== pull.changed_files) {
     throw new IncompleteFileListError(files.length, pull.changed_files);
   }
   return { pull, files };
@@ -171,7 +178,7 @@ function check(pr, proofPath) {
   }
   if (refused.length) errors.push(new RefusedProofError(refused));
   if (diff.counted !== pull.additions) {
-    const hidden = files.filter((f) => !f.patch).map((f) => f.filename);
+    const hidden = files.filter((f) => !f.patch && f.additions > 0).map((f) => f.filename);
     errors.push(new UnreadLinesError(diff.counted, pull.additions, hidden));
   }
   return { critical, others, errors };
