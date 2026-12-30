@@ -16,6 +16,10 @@
     "README.md",
     "rein.json"
   ],
+  "dependencies": {
+    "parse-diff": "0.14.0",
+    "zod": "4.6.7"
+  },
   "engines": {
     "rein": "^0.1.39"
   }
