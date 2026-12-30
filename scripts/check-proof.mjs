@@ -97,42 +97,62 @@ function reasonOf(p, diff) {
 }
 
 /** Print the one JSON object. Each not-checked line is a final answer, never a clean one. */
-const emit = (refused, others) =>
+const emit = ({ refused = [], critical = [], others = [] }) =>
   process.stdout.write(
-    `${JSON.stringify({ refused, blocking: false, critical: "-", others: others.join("\n") || "-" })}\n`,
+    `${JSON.stringify({
+      refused,
+      blocking: critical.length > 0,
+      critical: critical.join("\n") || "-",
+      others: others.join("\n") || "-",
+    })}\n`,
   );
+
+/** A part that the pull request adds and a library provides blocks; one it moves or edits is Major. */
+function linesOf(p) {
+  const where = `${p.path}:${p.line}`;
+  if (p.fits === "-") return {};
+  if (p.old === "-") return { critical: `Critical: libs: ${where}: ${p.part}: ${p.fits} provides it. Fix: ${p.fix}` };
+  return { major: `Major: libs: ${where}, moved or edited from ${p.old}: ${p.part}: ${p.fits} provides it. Fix: ${p.fix}` };
+}
 
 function main(pr, proofPath) {
   const id = runCode();
   const ref = parseRef(pr ?? "");
-  if (!ref) return emit([], [notChecked(id, "the pull request is not a github.com link or owner/repo#number")]);
+  if (!ref) return emit({ others: [notChecked(id, "the pull request is not a github.com link or owner/repo#number")] });
 
   let pull, files;
   try {
     ({ pull, files } = readPull(ref));
   } catch (e) {
     process.stderr.write(`${id}: ${e.message}\n`);
-    return emit([], [notChecked(id, "the pull request could not be read")]);
+    return emit({ others: [notChecked(id, "the pull request could not be read")] });
   }
   if (files.length === 0 || files.length !== pull.changed_files) {
-    return emit([], [notChecked(id, "the file list of the pull request is empty or incomplete")]);
+    return emit({ others: [notChecked(id, "the file list of the pull request is empty or incomplete")] });
   }
 
   const proof = readProof(proofPath);
-  if (proof.reason) return emit([proof.reason], [notChecked(id, "the proof is refused as a whole")]);
+  if (proof.reason) return emit({ refused: [proof.reason], others: [notChecked(id, "the proof is refused as a whole")] });
 
   const diff = readDiff(files);
   const refused = [];
+  const critical = [];
+  const others = [];
   proof.parts.forEach((raw, i) => {
     const r = Part.safeParse(raw);
     const why = r.success ? reasonOf(r.data, diff) : r.error.issues[0].message;
-    if (why) refused.push(`part ${i + 1} is refused: ${why}`);
+    if (why) {
+      refused.push(`part ${i + 1} is refused: ${why}`);
+      return;
+    }
+    const out = linesOf(r.data);
+    if (out.critical) critical.push(out.critical);
+    if (out.major) others.push(out.major);
   });
   if (proof.parts.length === 0 && pull.additions > 0 && !text.safeParse(proof.none_reason).success) {
     refused.push("the diff adds lines, but there are no parts and no none_reason");
   }
 
-  const others = [];
   if (refused.length) others.push(notChecked(id, "a part of the proof is refused"));
   if (diff.counted !== pull.additions) {
     const noPatch = files.filter((f) => !f.patch).map((f) => f.filename);
@@ -142,7 +162,7 @@ function main(pr, proofPath) {
       notChecked(id, `${diff.counted} of ${pull.additions} added lines are in the diff; files with no patch: ${names}${rest > 0 ? ` and ${rest} more` : ""}`),
     );
   }
-  return emit(refused, others);
+  return emit({ refused, critical, others });
 }
 
 main(process.argv[2], process.argv[3]);
