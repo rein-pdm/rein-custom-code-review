@@ -1,0 +1,43 @@
+interface Input {
+  /** The link of the pull request to review. */
+  pr: string;
+  /** Does the pull request change only pictures and docs, or code? */
+  scope: "pictures_docs" | "code";
+}
+
+interface Libs {
+  /** Does the PR add custom code (a helper, parser, retry loop,
+   * date/format/validation/CLI-arg logic, a hand-made client, and the like)
+   * that a maintained library or the standard library already provides, or
+   * a dependency the repo already has? No when no such library fits, or the
+   * PR adds no code. */
+  custom_code: boolean;
+  /** When custom_code is yes: one line "Major: libs: <file>: <custom part>
+   * Fix: <use the library that should replace it>", one per file. When no:
+   * `-`. */
+  problem: string;
+}
+
+/**
+ * Find custom code in a pull request that a library already provides. Never
+ * changes code and never posts: the caller posts the returned lines.
+ */
+@timeout("30m")
+export default async function main({ pr, scope }: Input) {
+  if (scope === "pictures_docs") {
+    return `Set found to "-": the pull request changes only pictures and docs,
+      so this check does not apply.`;
+  }
+
+  /** Does the PR custom-build what a library already provides? */
+  const libs: Libs = await request(`Read the diff of ${pr} and the repo's
+    dependencies.
+    Answer the whole Libs struct as one JSON object with every field.`);
+
+  if (!libs.custom_code) {
+    return `Set found to "-".`;
+  }
+
+  return `Set found to these lines, copied as they are:
+    ${libs.problem}`;
+}

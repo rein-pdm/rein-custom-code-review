@@ -1,0 +1,22 @@
+{
+  "name": "custom-code-review",
+  "version": "0.1.0",
+  "description": "Find custom code in a pull request that a maintained library or the standard library already provides.",
+  "license": "SEE LICENSE IN LICENSE",
+  "private": true,
+  "repository": "github:rein-pdm/rein-custom-code-review",
+  "keywords": [
+    "rein",
+    "rein-program",
+    "code-review",
+    "dependencies"
+  ],
+  "files": [
+    "**/*.rein",
+    "README.md",
+    "rein.json"
+  ],
+  "engines": {
+    "rein": "^0.1.39"
+  }
+}
