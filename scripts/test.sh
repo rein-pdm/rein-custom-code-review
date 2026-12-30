@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Walk the program with fixed answers and check where each walk ends.
-export RUN_CODE="${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}"
+export RUN_CODE="${RUN_CODE:-${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}}"
 failed=0
 # fail <message>: every failure has the run code, so the run is easy to find.
 fail() { echo "FAIL $1 (run code $RUN_CODE)" >&2; failed=1; }
