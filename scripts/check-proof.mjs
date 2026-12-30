@@ -59,7 +59,41 @@ function readProof(proofPath) {
     return { reason: e instanceof SyntaxError ? "the proof file is not JSON" : "the proof file is missing or unreadable" };
   }
   const proof = Proof.safeParse(json);
-  return proof.success ? { parts: proof.data.parts } : { reason: "the proof has no parts list" };
+  return proof.success ? proof.data : { reason: "the proof has no parts list" };
+}
+
+const key = (path, ln) => JSON.stringify([path, ln]);
+
+/** The added and removed lines of the diff, by path and line. A removed line of a renamed file has both names. */
+function readDiff(files) {
+  const added = new Set();
+  const removed = new Set();
+  let counted = 0;
+  for (const f of files.filter((f) => f.patch)) {
+    for (const c of parseDiff(f.patch).flatMap((d) => d.chunks.flatMap((k) => k.changes))) {
+      // parse-diff also gives the "\ No newline" marker as an add or del change: only "+" and "-" lines count.
+      if (c.type === "add" && c.content.startsWith("+")) {
+        counted++;
+        added.add(key(f.filename, c.ln));
+      }
+      if (c.type === "del" && c.content.startsWith("-")) {
+        for (const p of [f.filename, f.previous_filename]) if (p) removed.add(key(p, c.ln));
+      }
+    }
+  }
+  return { added, removed, counted };
+}
+
+/** Why a part is refused, or null when it is accepted. The shape is already checked. */
+function reasonOf(p, diff) {
+  if (!diff.added.has(key(p.path, p.line))) return "path and line are not an added line of the diff";
+  const old = /^(.*):(\d+)$/.exec(p.old);
+  if (p.old !== "-" && !(old && diff.removed.has(key(old[1], Number(old[2]))))) {
+    return "old is not a removed line of the diff";
+  }
+  if (p.fits === "-") return text.safeParse(p.why_none).success ? null : "no library fits and no reason is given";
+  if (!p.checked.includes(p.fits)) return "fits is not one of checked";
+  return text.safeParse(p.fix).success ? null : "a library fits and no fix is given";
 }
 
 /** Print the one JSON object. Each not-checked line is a final answer, never a clean one. */
@@ -84,29 +118,28 @@ function main(pr, proofPath) {
     return emit([], [notChecked(id, "the file list of the pull request is empty or incomplete")]);
   }
 
-  const { parts, reason } = readProof(proofPath);
-  if (reason) return emit([reason], [notChecked(id, "the proof is refused as a whole")]);
+  const proof = readProof(proofPath);
+  if (proof.reason) return emit([proof.reason], [notChecked(id, "the proof is refused as a whole")]);
 
+  const diff = readDiff(files);
   const refused = [];
-  parts.forEach((raw, i) => {
+  proof.parts.forEach((raw, i) => {
     const r = Part.safeParse(raw);
-    if (!r.success) refused.push(`part ${i + 1} is refused: ${r.error.issues[0].message}`);
+    const why = r.success ? reasonOf(r.data, diff) : r.error.issues[0].message;
+    if (why) refused.push(`part ${i + 1} is refused: ${why}`);
   });
-
-  // Added lines: parse-diff also gives the "\ No newline" marker as an add change, so keep only "+" lines.
-  const counted = files
-    .filter((f) => f.patch)
-    .flatMap((f) => parseDiff(f.patch).flatMap((d) => d.chunks.flatMap((c) => c.changes)))
-    .filter((c) => c.type === "add" && c.content.startsWith("+")).length;
-  const noPatch = files.filter((f) => !f.patch).map((f) => f.filename);
+  if (proof.parts.length === 0 && pull.additions > 0 && !text.safeParse(proof.none_reason).success) {
+    refused.push("the diff adds lines, but there are no parts and no none_reason");
+  }
 
   const others = [];
   if (refused.length) others.push(notChecked(id, "a part of the proof is refused"));
-  if (counted !== pull.additions) {
+  if (diff.counted !== pull.additions) {
+    const noPatch = files.filter((f) => !f.patch).map((f) => f.filename);
     const rest = noPatch.length - SHOWN;
     const names = noPatch.slice(0, SHOWN).join(", ") || "-";
     others.push(
-      notChecked(id, `${counted} of ${pull.additions} added lines are in the diff; files with no patch: ${names}${rest > 0 ? ` and ${rest} more` : ""}`),
+      notChecked(id, `${diff.counted} of ${pull.additions} added lines are in the diff; files with no patch: ${names}${rest > 0 ? ` and ${rest} more` : ""}`),
     );
   }
   return emit(refused, others);
