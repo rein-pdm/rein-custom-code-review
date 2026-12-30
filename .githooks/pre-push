@@ -1,5 +1,7 @@
 #!/bin/sh
+RUN_CODE=${CLAUDE_CODE_SESSION_ID:-$(date +%s)-$$}
+export RUN_CODE
 command -v rein >/dev/null ||
-  { echo "rein not found; install it to push"; exit 1; }
+  { echo "rein not found; install it to push (run code $RUN_CODE)"; exit 1; }
 rein check . || exit $?
 bash "$(dirname "$0")/../scripts/test.sh" || exit $?
