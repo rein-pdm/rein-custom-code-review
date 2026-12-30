@@ -1,0 +1,38 @@
+interface Input {
+  /** The link of the pull request to check. */
+  pr: string;
+}
+
+/** The task of the agent: write the proof, run the script, and answer the
+ * whole Check struct from its last run. */
+export default function proof_task({ pr }: Input) {
+  return `Check the custom code of ${pr}. Change no code and post nothing.
+    1. Read the diff of ${pr} with gh. List each custom part that it adds: a
+       helper, parser, retry loop, cache, dedupe or expiry store, date, format,
+       validation or CLI-argument logic, a hand-made client, and the like.
+    2. For each part, check the libraries that could replace it: the standard
+       library, a maintained library, and the dependencies the repo already
+       has. Note each library checked.
+    3. Run D=$(mktemp -d), and write the proof to "$D/proof.json":
+       {"parts": [{"path", "line", "part", "checked", "fits", "why_none",
+       "fix", "old"}], "none_reason"}. Each text is one line, never blank and
+       never -, except where a rule here says -.
+       path and line: the file and the line of an added line of the diff.
+       part: what the custom part does. checked: each library checked, one or
+       more. fits: the library that provides the part, one of checked, or - when
+       none fits. why_none: why none fits, when fits is -. fix: the library use
+       that replaces the part, when fits is a library. old: <path>:<line> of a
+       removed line that the part moves or edits, or - for a new part.
+       none_reason: why the added lines hold no custom part, when parts is [].
+    4. Run the script, and read the JSON it prints:
+       R=~/.config/rein/programs/npm/node_modules/custom-code-review
+       node "$R/scripts/check-proof.mjs" '${pr}' "$D/proof.json"
+       While refused is not empty, correct the refused parts in proof.json and
+       run again. Never remove a part. Run at most three times.
+    5. If the script does not start, answer blocking false, critical -, refused
+       -, and others "Major: libs: not checked: the script did not start. Run
+       code: <id>", where <id> is the rein run id, or the output of
+       date +%s-$$ when there is none. Never write a local path there.
+    Answer the whole Check struct as one JSON object with every field, copied
+    from the last run of the script.`;
+}

@@ -1,3 +1,5 @@
+import { proof_task } from "./proof_task";
+
 interface Input {
   /** The link of the pull request to review. */
   pr: string;
@@ -5,39 +7,34 @@ interface Input {
   scope: "pictures_docs" | "code";
 }
 
-interface Libs {
-  /** Does the PR add custom code (a helper, parser, retry loop,
-   * date/format/validation/CLI-arg logic, a hand-made client, and the like)
-   * that a maintained library or the standard library already provides, or
-   * a dependency the repo already has? No when no such library fits, or the
-   * PR adds no code. */
-  custom_code: boolean;
-  /** When custom_code is yes: one line "Major: libs: <file>: <custom part>
-   * Fix: <use the library that should replace it>", one per file. When no:
-   * `-`. */
-  problem: string;
+interface Check {
+  /** The refused field of the last run of the script: one reason per line,
+   * or -. */
+  refused: string;
+  /** The blocking field of the last run of the script: true or false. */
+  blocking: boolean;
+  /** The critical field of the last run of the script, copied as it is. */
+  critical: string;
+  /** The others field of the last run of the script, copied as it is. */
+  others: string;
 }
 
 /**
- * Find custom code in a pull request that a library already provides. Never
- * changes code and never posts: the caller posts the returned lines.
+ * Check the custom code of a pull request: a part that the pull request adds
+ * and a library already provides blocks. A script checks the proof of each
+ * part against the diff, so a "no" needs the parts and the libraries looked
+ * at. Never changes code and never posts: the caller posts the lines.
  */
 @timeout("30m")
 export default async function main({ pr, scope }: Input) {
   if (scope === "pictures_docs") {
-    return `Set found to "-": the pull request changes only pictures and docs,
-      so this check does not apply.`;
+    return `Answer blocking no, critical -, and others -: the pull request
+      changes only pictures and docs, so this check does not apply.`;
   }
 
-  /** Does the PR custom-build what a library already provides? */
-  const libs: Libs = await request(`Read the diff of ${pr} and the repo's
-    dependencies.
-    Answer the whole Libs struct as one JSON object with every field.`);
+  /** The last run of the script, as the agent copies it. */
+  const check: Check = await request(proof_task(pr=pr));
 
-  if (!libs.custom_code) {
-    return `Set found to "-".`;
-  }
-
-  return `Set found to these lines, copied as they are:
-    ${libs.problem}`;
+  return `Answer blocking as the blocking field of check, critical as
+    ${check.critical}, and others as ${check.others}. Copy each one as it is.`;
 }

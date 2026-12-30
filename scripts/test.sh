@@ -10,13 +10,15 @@ walk() {
     --input pr=o/r#7 --input scope="$scope" "$@" 2>&1)
   case $out in *"$want"*) ;; *) echo "FAIL $name: $out"; fail=1 ;; esac
 }
-line='Major: libs: retry.ts:3: hand-made retry loop. Fix: use p-retry.'
+line='Critical: libs: retry.ts:3: retry loop: p-retry provides it. Fix: use p-retry.'
 walk "pictures and docs ask nothing" pictures_docs '"kind":"done"'
-walk "code asks for the custom code" code '"key":"main.libs"'
-walk "no custom code gives -" code 'Set found to \"-\".' \
-  --answer 'main.libs={"custom_code":false,"problem":"-"}'
+walk "code asks for the proof" code '"key":"main.check"'
+walk "no custom code gives -" code 'and others as -.' \
+  --answer 'main.check={"refused":"-","blocking":false,"critical":"-","others":"-"}'
 walk "a finding reaches the caller" code "$line" \
-  --answer "main.libs={\"custom_code\":true,\"problem\":\"$line\"}"
+  --answer "main.check={\"refused\":\"-\",\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
+walk "a refused proof reaches the caller" code 'and others as -.' \
+  --answer 'main.check={"refused":"part 1 is refused: x","blocking":false,"critical":"-","others":"-"}'
 
 # The README installs this version from this repository, not an old release.
 pin=$(jq -r '"\(.repository | sub(":"; ".com/")).git#v\(.version)\""' package.json)
