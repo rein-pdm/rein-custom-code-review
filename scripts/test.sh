@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Walk the program with fixed answers and check where each walk ends.
 cd "$(dirname "$0")/.." || exit 1
+[ -d node_modules ] || { echo "FAIL node_modules is missing: run pnpm install --frozen-lockfile"; exit 1; }
 fail=0
 
 # walk <name> <scope> <want text> <answers...>
@@ -19,6 +20,8 @@ walk "a finding reaches the caller" code "$line" \
   --answer "main.check={\"refused\":\"-\",\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
 walk "a refused proof reaches the caller" code 'and others as -.' \
   --answer 'main.check={"refused":"part 1 is refused: x","blocking":false,"critical":"-","others":"-"}'
+
+node scripts/test-check-proof.mjs || fail=1
 
 # The README installs this version from this repository, not an old release.
 pin=$(jq -r '"\(.repository | sub(":"; ".com/")).git#v\(.version)\""' package.json)
