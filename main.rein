@@ -1,3 +1,4 @@
+import { notChecked } from "./errors";
 import { proof_task } from "./proof_task";
 
 interface Input {
@@ -10,10 +11,9 @@ interface Input {
 interface Check {
   /** Did the last run of the script print its JSON object? */
   ran: boolean;
-  /** Why the script printed no JSON, in one line with no local path, or -. */
-  cause: string;
-  /** The next step when the script printed no JSON, in one line, or -. */
-  fix: string;
+  /** Why it printed no JSON object. Read only when ran is no. */
+  cause: "unsafe_pr" | "no_node" | "not_installed" | "no_dependency"
+    | "no_json";
   /** Does the refused list of the last run of the script hold a reason? */
   refused: boolean;
   /** The blocking field of the last run of the script: true or false. */
@@ -41,11 +41,10 @@ export default async function main({ pr, scope }: Input) {
   const check: Check = await request(proof_task(pr=pr));
 
   if (!check.ran) {
-    // The same format as toLine in scripts/errors.mjs.
-    return `Answer blocking no, critical -, and others "Major: libs: not
-      checked: ${check.cause} (run code <id>). Fix: ${check.fix}" as one line,
-      where <id> is the output of printenv CLAUDE_CODE_SESSION_ID, or of
-      date +%s-$$ when that is empty.`;
+    return notChecked(cause=check.cause, lead=`Answer blocking no,
+      critical -, and others as this text on one line:`, tail=`Put the output
+      of printenv CLAUDE_CODE_SESSION_ID in place of <id>, or of date +%s-$$
+      when that is empty.`);
   }
 
   if (check.blocking) {

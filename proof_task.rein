@@ -32,12 +32,12 @@ export default function proof_task({ pr }: Input) {
        While refused is not empty, correct the refused parts in proof.json and
        run again. Never remove a part. Run at most three times.
     5. Remove the folder of step 3 by its literal path.
-    6. When the script prints its JSON, answer ran true, cause - and fix -.
+    6. When the script prints its JSON, answer ran true and cause no_json.
        Otherwise answer ran false, blocking false, refused false, critical -,
-       others -, and the cause and the fix. A cause is such as: node is not
-       installed, custom-code-review is not installed, or a dependency of the
-       script is missing. A fix is such as: install custom-code-review again,
-       then run the check again.
+       others -, and the cause: unsafe_pr for a pull request text as above,
+       no_node when node is not installed, not_installed when the folder of the
+       program is missing, no_dependency when node does not find a package, or
+       no_json for any other cause.
     Answer the whole Check struct as one JSON object with every field, from the
     last run of the script. Copy blocking, critical and others as they are.`;
 }

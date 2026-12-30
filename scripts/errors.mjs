@@ -5,6 +5,25 @@
 const AGAIN = "then run the check again.";
 const SHOWN = 10;
 
+/** Why a proof is refused. A field message follows the name of its field, as in "fix must be a text". */
+export const REFUSED = {
+  lineNumber: "must be a line number, 1 or more",
+  text: "must be a text",
+  lineBreak: "must have no line break",
+  blank: "must not be blank or -",
+  libraries: "must be a list of libraries",
+  noLibrary: "must name one library or more",
+  object: "must be an object",
+  list: "must be a list",
+  notAdded: "path and line are not an added line of the diff",
+  notRemoved: "old is not a removed line of the diff",
+  noReason: "no library fits and no reason is given",
+  notChecked: "fits is not one of checked",
+  noFix: "a library fits and no fix is given",
+  noParts: "the diff adds lines, but there are no parts and no none_reason",
+  part: (n, place, why) => `part ${n}${place ? ` (${place})` : ""} is refused: ${why}`,
+};
+
 export class CheckError extends Error {
   /** The reasons that the agent must correct in the proof. */
   refused = [];
@@ -13,7 +32,7 @@ export class CheckError extends Error {
     this.fix = fix;
     this.detail = detail;
   }
-  /** The format of a not-checked line: the same as in main.rein. */
+  /** The format of a not-checked line: the same as in errors.rein. */
   toLine(runCode) {
     return `Major: libs: not checked: ${this.message} (run code ${runCode}). Fix: ${this.fix}`;
   }

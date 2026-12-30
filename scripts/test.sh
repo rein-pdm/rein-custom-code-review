@@ -19,15 +19,17 @@ line='Critical: libs: retry.ts:3: retry loop: p-retry provides it. Fix: use p-re
 walk "pictures and docs ask nothing" pictures_docs '"kind":"done"'
 walk "code asks for the proof" code '"key":"main.check"'
 walk "no custom code gives -" code 'Answer blocking no, critical as -, and others as\n-.' \
-  --answer 'main.check={"ran":true,"cause":"-","fix":"-","refused":false,"blocking":false,"critical":"-","others":"-"}'
+  --answer 'main.check={"ran":true,"cause":"no_json","refused":false,"blocking":false,"critical":"-","others":"-"}'
 walk "a finding reaches the caller" code "$line" \
-  --answer "main.check={\"ran\":true,\"cause\":\"-\",\"fix\":\"-\",\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
+  --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
 walk "a finding blocks" code 'Answer blocking yes' \
-  --answer "main.check={\"ran\":true,\"cause\":\"-\",\"fix\":\"-\",\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
+  --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
 walk "a refused proof is never clean" code 'A refused proof is never a' \
-  --answer 'main.check={"ran":true,"cause":"-","fix":"-","refused":true,"blocking":false,"critical":"-","others":"-"}'
-walk "a script that did not run is never clean" code 'node is not installed (run code <id>). Fix: install node.' \
-  --answer 'main.check={"ran":false,"cause":"node is not installed","fix":"install node.","refused":false,"blocking":false,"critical":"-","others":"-"}'
+  --answer 'main.check={"ran":true,"cause":"no_json","refused":true,"blocking":false,"critical":"-","others":"-"}'
+for cause in unsafe_pr no_node not_installed no_dependency no_json; do
+  walk "a script that did not run is never clean: $cause" code 'Major: libs: not checked: ' \
+    --answer "main.check={\"ran\":false,\"cause\":\"$cause\",\"refused\":false,\"blocking\":false,\"critical\":\"-\",\"others\":\"-\"}"
+done
 
 node scripts/test-check-proof.mjs || failed=1
 

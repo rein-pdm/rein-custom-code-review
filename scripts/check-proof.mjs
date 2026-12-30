@@ -12,6 +12,7 @@ import {
   InvalidJsonError,
   NotPullRequestError,
   ProofFileError,
+  REFUSED,
   RefusedProofError,
   UnexpectedError,
   UnreadLinesError,
@@ -25,27 +26,25 @@ const Pull = z.object({ additions: z.number().int().min(0), changed_files: z.num
 const File = z.object({ filename: z.string(), previous_filename: z.string().optional(), patch: z.string().optional() });
 const Pages = z.array(z.array(File));
 
-// Each message follows the name of its field, as in "fix must be a text".
 // A text is one line. A text that is needed is never blank and never "-".
-const LINE_NUMBER = "must be a line number, 1 or more";
-const line = z.string("must be a text").refine((s) => !/[\r\n]/.test(s), "must have no line break");
-const text = line.refine((s) => s.trim() !== "" && s.trim() !== "-", "must not be blank or -");
+const line = z.string(REFUSED.text).refine((s) => !/[\r\n]/.test(s), REFUSED.lineBreak);
+const text = line.refine((s) => s.trim() !== "" && s.trim() !== "-", REFUSED.blank);
 const Part = z.object(
   {
     path: text,
-    line: z.number(LINE_NUMBER).int(LINE_NUMBER).positive(LINE_NUMBER),
+    line: z.number(REFUSED.lineNumber).int(REFUSED.lineNumber).positive(REFUSED.lineNumber),
     part: text,
-    checked: z.array(text, "must be a list of libraries").min(1, "must name one library or more"),
+    checked: z.array(text, REFUSED.libraries).min(1, REFUSED.noLibrary),
     fits: line,
     why_none: line,
     fix: line,
     old: line,
   },
-  "must be an object",
+  REFUSED.object,
 );
 const Proof = z.object(
-  { parts: z.array(z.unknown(), "must be a list"), none_reason: line.default("-") },
-  "must be an object",
+  { parts: z.array(z.unknown(), REFUSED.list), none_reason: line.default("-") },
+  REFUSED.object,
 );
 
 /** The first problem of a refused shape: the field and what it must be. */
@@ -130,14 +129,14 @@ function readDiff(files) {
 
 /** Why a part is refused, or null when it is accepted. The shape is already checked. */
 function reasonOf(p, diff) {
-  if (!diff.added.has(key(p.path, p.line))) return "path and line are not an added line of the diff";
+  if (!diff.added.has(key(p.path, p.line))) return REFUSED.notAdded;
   const old = /^(.*):(\d+)$/.exec(p.old);
   if (p.old !== "-" && !(old && diff.removed.has(key(old[1], Number(old[2]))))) {
-    return "old is not a removed line of the diff";
+    return REFUSED.notRemoved;
   }
-  if (p.fits === "-") return text.safeParse(p.why_none).success ? null : "no library fits and no reason is given";
-  if (!p.checked.includes(p.fits)) return "fits is not one of checked";
-  return text.safeParse(p.fix).success ? null : "a library fits and no fix is given";
+  if (p.fits === "-") return text.safeParse(p.why_none).success ? null : REFUSED.noReason;
+  if (!p.checked.includes(p.fits)) return REFUSED.notChecked;
+  return text.safeParse(p.fix).success ? null : REFUSED.noFix;
 }
 
 /** The place of a part. The caller splits a line at spaces and colons, so the path has none. */
@@ -162,13 +161,13 @@ function check(pr, proofPath) {
     const r = Part.safeParse(raw);
     const why = r.success ? reasonOf(r.data, diff) : problemOf(r.error, "it");
     if (why) {
-      refused.push(`part ${i + 1}${r.success ? ` (${placeOf(r.data)})` : ""} is refused: ${why}`);
+      refused.push(REFUSED.part(i + 1, r.success && placeOf(r.data), why));
     } else if (r.data.fits !== "-") {
       (r.data.old === "-" ? critical : others).push(lineOf(r.data));
     }
   });
   if (proof.parts.length === 0 && pull.additions > 0 && !text.safeParse(proof.none_reason).success) {
-    refused.push("the diff adds lines, but there are no parts and no none_reason");
+    refused.push(REFUSED.noParts);
   }
   if (refused.length) errors.push(new RefusedProofError(refused));
   if (diff.counted !== pull.additions) {

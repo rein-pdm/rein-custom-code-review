@@ -24,7 +24,7 @@ The caller reads three answers:
 - `critical`: one line for each new part that a library provides, or `-`.
 - `others`: one line for each moved or edited part, and each not-checked line, or `-`.
 
-A not-checked line holds a run code, such as `(run code <id>)`. It finds the run and the cause on stderr. The id is the session id, or the time and process id when no session is set.
+A not-checked line holds a run code, such as `(run code <id>)`. It finds the run and the cause on stderr.
 
 The agent writes a proof of each custom part. `scripts/check-proof.mjs` checks the proof against the pull request diff and prints the answers.
 
