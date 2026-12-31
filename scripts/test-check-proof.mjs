@@ -25,7 +25,7 @@ function run({ pr = "o/r#7", pull, files = [], proof, fail, env = {}, rawFiles, 
   const dir = mkdtempSync(join(tmpdir(), "check-proof-"));
   writeFileSync(join(dir, "gh"), GH, { mode: 0o755 });
   writeFileSync(join(dir, "pr.json"), JSON.stringify(pull ?? {}));
-  writeFileSync(join(dir, "files.json"), rawFiles ?? JSON.stringify([files.map((f) => ({ additions: 0, ...f }))]));
+  writeFileSync(join(dir, "files.json"), rawFiles ?? JSON.stringify([files.map((f) => ({ additions: f.patch ? 2 : 0, ...f }))]));
   if (fail) writeFileSync(join(dir, "fail"), fail);
   const proofPath = join(dir, "proof.json");
   if (typeof proof === "string") writeFileSync(proofPath, proof);
@@ -158,17 +158,27 @@ test("a file with no patch and 0 additions next to a clean file is clean", () =>
 });
 test("a file with no patch while the pull request adds more is not checked", () => {
   const r = run({ pull: { additions: 3, changed_files: 3 }, files: [...one, { filename: "b.ts", additions: 1 }, { filename: "logo.png" }], proof: proof([good()]) });
-  assert.match(r.others, /^Major: libs: not checked: only 2 of 3 added lines were read\. GitHub did not show all changes of these files: b\.ts \(run code run-1\)\. Fix: /);
+  assert.match(r.others, /^Major: libs: not checked: only 2 of 3 added lines were read\. GitHub shows no changes, or only some, for these files: b\.ts \(run code run-1\)\. Fix: /);
 });
 test("a file with a cut patch is named, and its no-newline marker is not counted as a line", () => {
   const files = [{ ...one[0], additions: 3 }];
   const r = run({ pull: { additions: 3, changed_files: 1 }, files, proof: proof([good()]) });
-  assert.match(r.others, /not checked: only 2 of 3 added lines were read\. GitHub did not show all changes of these files: a\.ts \(run code/);
+  assert.match(r.others, /not checked: only 2 of 3 added lines were read\. GitHub shows no changes, or only some, for these files: a\.ts \(run code/);
 });
 test("a line break in the name of an unread file stays in one line", () => {
   const files = [...one, { filename: "b\nc.ts", additions: 1 }];
   const r = run({ pull: { additions: 3, changed_files: 2 }, files, proof: proof([good()]) });
   assert.match(r.others, /these files: b%0Ac\.ts \(run code/);
+});
+test("a file over the GitHub limits, with no patch and 0 additions, is named", () => {
+  const files = [...one, { filename: "big.ts", additions: 0 }];
+  const r = run({ pull: { additions: 9, changed_files: 2 }, files, proof: proof([good()]) });
+  assert.match(r.others, /only 2 of 9 added lines were read\. .* for these files: big\.ts \(run code/);
+});
+test("a file with no patch is not named when each added line was read", () => {
+  const files = [...one, { filename: "logo.png", additions: 0 }];
+  const r = run({ pull: { additions: 2, changed_files: 2 }, files, proof: proof([good()]) });
+  assert.doesNotMatch(r.others, /not checked/);
 });
 test("a pull request that does not agree with its file list is not checked", () => {
   const r = run({ pull: { additions: 3, changed_files: 1 }, files: one, proof: proof([good()]) });

@@ -120,9 +120,11 @@ const oneWord = (path) => path.replace(/[\s:]/g, (c) => encodeURIComponent(c));
 
 /**
  * The added and removed lines of the diff, by path and line. A removed line of a renamed file has both names.
- * `unread` has the files that GitHub shows with fewer added lines than they have.
+ * `unread` has the files that GitHub does not show in full. Over its limits, GitHub gives a file no patch and
+ * 0 additions: such a file counts when the file list has fewer added lines than the pull request.
  */
-function readDiff(files) {
+function readDiff(files, additions) {
+  const cut = files.reduce((n, f) => n + f.additions, 0) < additions;
   const added = new Set();
   const removed = new Set();
   const unread = [];
@@ -139,7 +141,7 @@ function readDiff(files) {
         for (const p of [f.filename, f.previous_filename]) if (p) removed.add(key(p, c.ln));
       }
     }
-    if (counted - before < f.additions) unread.push(oneWord(f.filename));
+    if (counted - before < f.additions || (cut && !f.patch)) unread.push(oneWord(f.filename));
   }
   return { added, removed, counted, unread };
 }
@@ -168,7 +170,7 @@ function lineOf(p) {
 function check(pr, proofPath) {
   const { pull, files } = readPull(parseRef(pr ?? ""));
   const proof = readProof(proofPath);
-  const diff = readDiff(files);
+  const diff = readDiff(files, pull.additions);
   const refused = [];
   const critical = [];
   const others = [];

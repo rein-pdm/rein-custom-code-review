@@ -137,13 +137,13 @@ export class UnreadLinesError extends CheckError {
     const rest = files.length > SHOWN ? ` and ${files.length - SHOWN} more` : "";
     const names = `${files.slice(0, SHOWN).join(", ")}${rest}`;
     super(
-      `only ${read} of ${added} added lines were read. GitHub did not show all changes of these files: ${names}`,
+      `only ${read} of ${added} added lines were read. GitHub shows no changes, or only some, for these files: ${names}`,
       "review the other lines by hand, or split the pull request.",
     );
   }
 }
 
-/** The pull request and its file list have different counts of added lines. */
+/** The pull request and its file list have different counts of added lines, and no file explains it. */
 export class LineCountError extends CheckError {
   name = "LineCountError";
   constructor(read, added) {
