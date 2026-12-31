@@ -1,10 +1,11 @@
 // Assert the cases of check-proof.mjs. A stub gh comes first in PATH, so no
-// call reaches GitHub. Run: node scripts/test-check-proof.mjs
+// call reaches GitHub. Run: node --test scripts/test-check-proof.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { test } from "node:test";
 import { LINES } from "./errors.mjs";
 
 const SCRIPT = new URL("./check-proof.mjs", import.meta.url).pathname;
@@ -50,8 +51,6 @@ const good = (over = {}) => ({
 });
 const proof = (parts, none_reason = "-") => ({ parts, none_reason });
 const CRITICAL = "Critical: libs: a.ts:2: helper: lodash provides it. Fix: use lodash";
-const cases = [];
-const test = (name, fn) => cases.push([name, fn]);
 
 // Lines
 test("a new part that a library provides is Critical and blocks", () => {
@@ -85,7 +84,7 @@ test("an accepted Critical stays next to a refused part", () => {
   assert.equal(r.blocking, true);
   assert.equal(r.critical, CRITICAL);
   assert.equal(r.refused.length, 1);
-  assert.match(r.others, /^Major: libs: not checked: .*part 2 \(a\.ts:9\) is refused: .* \(run code run-1\)\. Fix: correct the proof, then run the check again\.$/);
+  assert.match(r.others, /^Major: libs: not checked: .*part 2 \(a\.ts:9\) is refused: .* \(run code run-1\)\. Fix: run the check again, or review the custom code by hand\.$/);
 });
 test("a non-ASCII path is matched as it is", () => {
   const files = [{ filename: "ünï/ファイル.ts", patch: ADD }];
@@ -95,17 +94,17 @@ test("a non-ASCII path is matched as it is", () => {
 
 // Refusals of a part
 const refusals = [
-  ["empty checked", good({ checked: [] }), "part 1 is refused: checked must name one library or more"],
-  ["fits not in checked", good({ fits: "x" }), "part 1 (a.ts:2) is refused: fits is not one of checked"],
-  ["no fits and no why_none", good({ fits: "-", why_none: "-" }), "part 1 (a.ts:2) is refused: no library fits and no reason is given"],
-  ["no fits and blank why_none", good({ fits: "-", why_none: " " }), "part 1 (a.ts:2) is refused: no library fits and no reason is given"],
-  ["fits and no fix", good({ fix: "-" }), "part 1 (a.ts:2) is refused: a library fits and no fix is given"],
-  ["fits and blank fix", good({ fix: "" }), "part 1 (a.ts:2) is refused: a library fits and no fix is given"],
-  ["a - among checked", good({ checked: ["-"], fits: "-", why_none: "x" }), "part 1 is refused: checked item 1 must not be blank or -"],
-  ["a line break in a text", good({ part: "a\nb" }), "part 1 is refused: part must have no line break"],
-  ["a line that is not added", good({ line: 1 }), "part 1 (a.ts:1) is refused: path and line are not an added line of the diff"],
-  ["a path that is not in the diff", good({ path: "b.ts" }), "part 1 (b.ts:2) is refused: path and line are not an added line of the diff"],
-  ["old is a context line", good({ old: "a.ts:1" }), "part 1 (a.ts:2) is refused: old is not a removed line of the diff"],
+  ["empty checked", good({ checked: [] }), "part 1 is refused: field checked must name one library or more"],
+  ["fits not in checked", good({ fits: "x" }), "part 1 (a.ts:2) is refused: the chosen library (fits) is not in the list of checked libraries (checked)"],
+  ["no fits and no why_none", good({ fits: "-", why_none: "-" }), "part 1 (a.ts:2) is refused: no library fits and no reason is given (why_none)"],
+  ["no fits and blank why_none", good({ fits: "-", why_none: " " }), "part 1 (a.ts:2) is refused: no library fits and no reason is given (why_none)"],
+  ["fits and no fix", good({ fix: "-" }), "part 1 (a.ts:2) is refused: a library fits and no fix is given (fix)"],
+  ["fits and blank fix", good({ fix: "" }), "part 1 (a.ts:2) is refused: a library fits and no fix is given (fix)"],
+  ["a - among checked", good({ checked: ["-"], fits: "-", why_none: "x" }), "part 1 is refused: field checked item 1 must not be blank or -"],
+  ["a line break in a text", good({ part: "a\nb" }), "part 1 is refused: field part must have no line break"],
+  ["a line that is not added", good({ line: 1 }), "part 1 (a.ts:1) is refused: the file and the line (path, line) are not an added line of the diff"],
+  ["a path that is not in the diff", good({ path: "b.ts" }), "part 1 (b.ts:2) is refused: the file and the line (path, line) are not an added line of the diff"],
+  ["old is a context line", good({ old: "a.ts:1" }), "part 1 (a.ts:2) is refused: the line that the part came from (old) is not a removed line of the diff"],
 ];
 for (const [name, part, want] of refusals) {
   test(`refuses ${name}`, () => {
@@ -117,7 +116,7 @@ for (const [name, part, want] of refusals) {
 }
 test("empty parts with no none_reason refuse when the diff adds lines", () => {
   const r = run({ pull, files: one, proof: proof([], "-") });
-  assert.deepEqual(r.refused, ["the diff adds lines, but there are no parts and no none_reason"]);
+  assert.deepEqual(r.refused, ["the diff adds lines, but the proof lists no custom part (parts) and gives no reason (none_reason)"]);
 });
 test("empty parts with a none_reason are accepted", () => {
   const r = run({ pull, files: one, proof: proof([], "the lines are a test") });
@@ -142,13 +141,13 @@ test("a proof that is not JSON is refused as a whole", () => {
 });
 test("a proof with no parts list is refused as a whole", () => {
   const r = run({ pull, files: one, proof: { none_reason: "-" } });
-  assert.deepEqual(r.refused, ["parts must be a list"]);
+  assert.deepEqual(r.refused, ["field parts must be a list"]);
 });
 test("one part of the wrong shape keeps the accepted Critical", () => {
   const r = run({ pull, files: one, proof: proof([good(), { path: 5 }]) });
   assert.equal(r.critical, CRITICAL);
   assert.equal(r.blocking, true);
-  assert.deepEqual(r.refused, ["part 2 is refused: path must be a text"]);
+  assert.deepEqual(r.refused, ["part 2 is refused: field path must be a text"]);
 });
 
 // The diff and the reads
@@ -159,11 +158,21 @@ test("a file with no patch and 0 additions next to a clean file is clean", () =>
 });
 test("a file with no patch while the pull request adds more is not checked", () => {
   const r = run({ pull: { additions: 3, changed_files: 3 }, files: [...one, { filename: "b.ts", additions: 1 }, { filename: "logo.png" }], proof: proof([good()]) });
-  assert.match(r.others, /^Major: libs: not checked: only 2 of 3 added lines were read\. GitHub did not show the changes of these files: b\.ts \(run code run-1\)\. Fix: /);
+  assert.match(r.others, /^Major: libs: not checked: only 2 of 3 added lines were read\. GitHub did not show all changes of these files: b\.ts \(run code run-1\)\. Fix: /);
 });
-test("a no-newline marker next to one unread added line is not counted as a line", () => {
-  const r = run({ pull: { additions: 3, changed_files: 2 }, files: [...one, { filename: "b.bin" }], proof: proof([]) });
-  assert.match(r.others, /2 of 3 added lines/);
+test("a file with a cut patch is named, and its no-newline marker is not counted as a line", () => {
+  const files = [{ ...one[0], additions: 3 }];
+  const r = run({ pull: { additions: 3, changed_files: 1 }, files, proof: proof([good()]) });
+  assert.match(r.others, /not checked: only 2 of 3 added lines were read\. GitHub did not show all changes of these files: a\.ts \(run code/);
+});
+test("a line break in the name of an unread file stays in one line", () => {
+  const files = [...one, { filename: "b\nc.ts", additions: 1 }];
+  const r = run({ pull: { additions: 3, changed_files: 2 }, files, proof: proof([good()]) });
+  assert.match(r.others, /these files: b%0Ac\.ts \(run code/);
+});
+test("a pull request that does not agree with its file list is not checked", () => {
+  const r = run({ pull: { additions: 3, changed_files: 1 }, files: one, proof: proof([good()]) });
+  assert.match(r.others, /not checked: the pull request has 3 added lines, but its file list has 2 \(run code run-1\)\. Fix: run the check again/);
 });
 test("the no-newline marker is not a line of the diff", () => {
   const r = run({ pull, files: one, proof: proof([good()]) });
@@ -214,16 +223,14 @@ test("a proof path that is a folder is refused as a whole", () => {
   const r = run({ pull, files: one, prepare: (path) => mkdirSync(path) });
   assert.deepEqual(r.refused, ["the proof file is a folder"]);
 });
-// root reads each file, so this case needs a normal user.
-if (process.getuid?.() !== 0) {
-  test("a proof file with no read permission is refused as a whole", () => {
-    const r = run({ pull, files: one, proof: proof([good()]), prepare: (path) => chmodSync(path, 0) });
-    assert.deepEqual(r.refused, ["the proof file has no read permission"]);
-  });
-}
+const skip = process.getuid?.() === 0 && "root reads each file, so this case needs a normal user";
+test("a proof file with no read permission is refused as a whole", { skip }, () => {
+  const r = run({ pull, files: one, proof: proof([good()]), prepare: (path) => chmodSync(path, 0) });
+  assert.deepEqual(r.refused, ["the proof file has no read permission"]);
+});
 test("a line break in none_reason is refused", () => {
   const r = run({ pull, files: one, proof: proof([], "a\nb") });
-  assert.deepEqual(r.refused, ["none_reason must have no line break"]);
+  assert.deepEqual(r.refused, ["field none_reason must have no line break"]);
 });
 test("a path with a space stays one word in the line", () => {
   const r = run({ pull, files: [{ filename: "my dir/a.ts", patch: ADD }], proof: proof([good({ path: "my dir/a.ts" })]) });
@@ -253,17 +260,3 @@ test("100 or more changed files make the same gh calls as a small pull request",
   assert.equal(big.calls.length, 2);
   assert.equal(big.critical, CRITICAL);
 });
-
-// test.sh gives one run code to all its messages.
-const runCode = process.env.RUN_CODE || `${Math.floor(Date.now() / 1000)}-${process.pid}`;
-let failed = 0;
-for (const [name, fn] of cases) {
-  try {
-    fn();
-  } catch (e) {
-    failed++;
-    console.error(`FAIL ${name} (run code ${runCode}): ${e.message}`);
-  }
-}
-if (failed) process.exit(1);
-console.log(`ok: ${cases.length} check-proof cases passed`);

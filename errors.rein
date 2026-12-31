@@ -37,7 +37,7 @@ export default function notChecked({ cause, lead, tail }: Input) {
       cause on stderr, then run the check again. ${tail}`;
     case "refused_proof": return `${lead}
       Major: libs: not checked: the proof was refused
-      (run code <id>). Fix: correct the proof, then run the check
-      again. ${tail}`;
+      (run code <id>). Fix: run the check again, or review the custom
+      code by hand. ${tail}`;
   }
 }

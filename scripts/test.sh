@@ -35,7 +35,7 @@ for cause in unsafe_pr no_node not_installed no_dependency no_json; do
     --answer "main.check={\"ran\":false,\"cause\":\"$cause\",\"refused\":false,\"blocking\":false,\"critical\":\"-\",\"others\":\"-\"}"
 done
 
-node scripts/test-check-proof.mjs || fail "the check-proof tests did not pass: see the lines above, and check that node is installed"
+node --test --test-reporter=dot scripts/test-check-proof.mjs || fail "the check-proof tests did not pass: see the lines above, and check that node is installed"
 
 # The README installs this version from this repository, not an old release.
 if pin=$(jq -er '"\(.repository | sub(":"; ".com/")).git#v\(.version)\""' package.json); then

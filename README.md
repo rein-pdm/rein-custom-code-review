@@ -28,7 +28,7 @@ A not-checked line holds a run code, such as `(run code <id>)`. It finds the run
 
 The agent writes a proof of each custom part. `scripts/check-proof.mjs` checks the proof against the pull request diff and prints the answers.
 
-[main.rein](main.rein) holds the inputs, the rule and the line format.
+[main.rein](main.rein) holds the inputs and the answers. [proof_task.rein](proof_task.rein) holds the rule. [scripts/errors.mjs](scripts/errors.mjs) holds the line format.
 
 ## Known limits
 

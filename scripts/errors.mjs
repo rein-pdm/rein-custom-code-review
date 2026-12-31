@@ -8,7 +8,10 @@ const SHOWN = 10;
 /** The format of critical and others. This program owns it: a caller must accept each line that LINES matches. */
 export const LINES = /^(-|((Critical|Major): libs: (not checked|[^\s:]+:\d+): [^\n]+ Fix: [^\n]+(\n|$))+)$/;
 
-/** Why a proof is refused. A field message follows the name of its field, as in "fix must be a text". */
+/**
+ * Why a proof is refused, for the agent and for the reader of the pull request. A field message follows the
+ * name of its field, as in "field fix must be a text". The other messages have the field in parentheses.
+ */
 export const REFUSED = {
   lineNumber: "must be a line number, 1 or more",
   text: "must be a text",
@@ -18,12 +21,12 @@ export const REFUSED = {
   noLibrary: "must name one library or more",
   object: "must be an object",
   list: "must be a list",
-  notAdded: "path and line are not an added line of the diff",
-  notRemoved: "old is not a removed line of the diff",
-  noReason: "no library fits and no reason is given",
-  notChecked: "fits is not one of checked",
-  noFix: "a library fits and no fix is given",
-  noParts: "the diff adds lines, but there are no parts and no none_reason",
+  notAdded: "the file and the line (path, line) are not an added line of the diff",
+  notRemoved: "the line that the part came from (old) is not a removed line of the diff",
+  noReason: "no library fits and no reason is given (why_none)",
+  notChecked: "the chosen library (fits) is not in the list of checked libraries (checked)",
+  noFix: "a library fits and no fix is given (fix)",
+  noParts: "the diff adds lines, but the proof lists no custom part (parts) and gives no reason (none_reason)",
   part: (n, place, why) => `part ${n}${place ? ` (${place})` : ""} is refused: ${why}`,
 };
 
@@ -107,7 +110,7 @@ export class IncompleteFileListError extends CheckError {
 export class RefusedProofError extends CheckError {
   name = "RefusedProofError";
   constructor(refused, detail) {
-    super(`the custom-code check gave no valid result: ${refused.join("; ")}`, `correct the proof, ${AGAIN}`, detail);
+    super(`the custom-code check gave no valid result: ${refused.join("; ")}`, "run the check again, or review the custom code by hand.", detail);
     this.refused = refused;
   }
 }
@@ -127,15 +130,26 @@ export class ProofFileError extends RefusedProofError {
   }
 }
 
-/** GitHub did not show each added line. */
+/** GitHub did not show each added line. `files` are the files with a cut or a missing diff, one or more. */
 export class UnreadLinesError extends CheckError {
   name = "UnreadLinesError";
   constructor(read, added, files) {
     const rest = files.length > SHOWN ? ` and ${files.length - SHOWN} more` : "";
-    const names = `. GitHub did not show the changes of these files: ${files.slice(0, SHOWN).join(", ")}${rest}`;
+    const names = `${files.slice(0, SHOWN).join(", ")}${rest}`;
     super(
-      `only ${read} of ${added} added lines were read${files.length ? names : ""}`,
+      `only ${read} of ${added} added lines were read. GitHub did not show all changes of these files: ${names}`,
       "review the other lines by hand, or split the pull request.",
+    );
+  }
+}
+
+/** The pull request and its file list have different counts of added lines. */
+export class LineCountError extends CheckError {
+  name = "LineCountError";
+  constructor(read, added) {
+    super(
+      `the pull request has ${added} added lines, but its file list has ${read}`,
+      "run the check again, or review the pull request by hand.",
     );
   }
 }

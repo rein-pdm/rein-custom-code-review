@@ -10,6 +10,7 @@ import {
   GhError,
   IncompleteFileListError,
   InvalidJsonError,
+  LineCountError,
   NoChangedFilesError,
   NotPullRequestError,
   ProofFileError,
@@ -57,7 +58,7 @@ const Proof = z.object(
 function problemOf(error, whole) {
   const { path, message } = error.issues[0];
   const field = path.map((p) => (typeof p === "number" ? `item ${p + 1}` : p)).join(" ");
-  return `${field || whole} ${message}`;
+  return `${field ? `field ${field}` : whole} ${message}`;
 }
 
 /** One id for each line of a run: the session when there is one, else the time and the process. */
@@ -114,13 +115,21 @@ function readProof(proofPath) {
 
 const key = (path, ln) => JSON.stringify([path, ln]);
 
-/** The added and removed lines of the diff, by path and line. A removed line of a renamed file has both names. */
+/** A path in a line. The caller splits a line at spaces and colons, so the path has none. */
+const oneWord = (path) => path.replace(/[\s:]/g, (c) => encodeURIComponent(c));
+
+/**
+ * The added and removed lines of the diff, by path and line. A removed line of a renamed file has both names.
+ * `unread` has the files that GitHub shows with fewer added lines than they have.
+ */
 function readDiff(files) {
   const added = new Set();
   const removed = new Set();
+  const unread = [];
   let counted = 0;
-  for (const f of files.filter((f) => f.patch)) {
-    for (const c of parseDiff(f.patch).flatMap((d) => d.chunks.flatMap((k) => k.changes))) {
+  for (const f of files) {
+    const before = counted;
+    for (const c of parseDiff(f.patch ?? "").flatMap((d) => d.chunks.flatMap((k) => k.changes))) {
       // parse-diff also gives the "\ No newline" marker as an add or del change: only "+" and "-" lines count.
       if (c.type === "add" && c.content.startsWith("+")) {
         counted++;
@@ -130,8 +139,9 @@ function readDiff(files) {
         for (const p of [f.filename, f.previous_filename]) if (p) removed.add(key(p, c.ln));
       }
     }
+    if (counted - before < f.additions) unread.push(oneWord(f.filename));
   }
-  return { added, removed, counted };
+  return { added, removed, counted, unread };
 }
 
 /** Why a part is refused, or null when it is accepted. The shape is already checked. */
@@ -146,8 +156,7 @@ function reasonOf(p, diff) {
   return text.safeParse(p.fix).success ? null : REFUSED.noFix;
 }
 
-/** The place of a part. The caller splits a line at spaces and colons, so the path has none. */
-const placeOf = (p) => `${p.path.replace(/[\s:]/g, (c) => encodeURIComponent(c))}:${p.line}`;
+const placeOf = (p) => `${oneWord(p.path)}:${p.line}`;
 
 /** A part that the pull request adds and a library provides blocks; one it moves or edits is Major. */
 function lineOf(p) {
@@ -177,9 +186,10 @@ function check(pr, proofPath) {
     refused.push(REFUSED.noParts);
   }
   if (refused.length) errors.push(new RefusedProofError(refused));
-  if (diff.counted !== pull.additions) {
-    const hidden = files.filter((f) => !f.patch && f.additions > 0).map((f) => f.filename);
-    errors.push(new UnreadLinesError(diff.counted, pull.additions, hidden));
+  if (diff.unread.length) {
+    errors.push(new UnreadLinesError(diff.counted, pull.additions, diff.unread));
+  } else if (diff.counted !== pull.additions) {
+    errors.push(new LineCountError(diff.counted, pull.additions));
   }
   return { critical, others, errors };
 }
