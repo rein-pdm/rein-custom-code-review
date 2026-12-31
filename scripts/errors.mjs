@@ -5,7 +5,7 @@
 const AGAIN = "then run the check again.";
 const SHOWN = 10;
 
-/** The format of critical and others. This program owns it, and its callers read it. */
+/** The format of critical and others. This program owns it: a caller must accept each line that LINES matches. */
 export const LINES = /^(-|((Critical|Major): libs: (not checked|[^\s:]+:\d+): [^\n]+ Fix: [^\n]+(\n|$))+)$/;
 
 /** Why a proof is refused. A field message follows the name of its field, as in "fix must be a text". */

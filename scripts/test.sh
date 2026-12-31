@@ -26,6 +26,10 @@ walk "a finding blocks" code 'Answer blocking yes' \
   --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
 walk "a refused proof is never clean" code 'Major: libs: not checked: ' \
   --answer 'main.check={"ran":true,"cause":"no_json","refused":true,"blocking":false,"critical":"-","others":"-"}'
+for want in 'Answer blocking yes' 'Major: libs: not checked: '; do
+  walk "a refused proof that blocks is never clean" code "$want" \
+    --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":true,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
+done
 for cause in unsafe_pr no_node not_installed no_dependency no_json; do
   walk "a script that did not run is never clean: $cause" code 'Major: libs: not checked: ' \
     --answer "main.check={\"ran\":false,\"cause\":\"$cause\",\"refused\":false,\"blocking\":false,\"critical\":\"-\",\"others\":\"-\"}"

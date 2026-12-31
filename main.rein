@@ -47,6 +47,14 @@ export default async function main({ pr, scope }: Input) {
       when that is empty.`);
   }
 
+  if (check.refused && check.blocking) {
+    return notChecked(cause="refused_proof", lead=`Answer blocking yes, critical
+      as ${check.critical}, and others as ${check.others}. Copy each line as it
+      is. When others is -, answer others as this text on one line:`,
+      tail=`Put the output of printenv CLAUDE_CODE_SESSION_ID in place of <id>,
+      or of date +%s-$$ when that is empty.`);
+  }
+
   if (check.blocking) {
     return `Answer blocking yes, critical as ${check.critical}, and others as
       ${check.others}. Copy each line as it is.`;
