@@ -1,6 +1,6 @@
 {
   "name": "custom-code-review",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Find custom code in a pull request that a maintained library or the standard library already provides.",
   "license": "SEE LICENSE IN LICENSE",
   "private": true,

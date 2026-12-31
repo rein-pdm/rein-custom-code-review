@@ -7,7 +7,7 @@ It changes no code and posts nothing. The caller posts the lines.
 ## Install
 
 ```sh
-rein install -g "custom-code-review@git+https://github.com/rein-pdm/rein-custom-code-review.git#v0.1.0"
+rein install -g "custom-code-review@git+https://github.com/rein-pdm/rein-custom-code-review.git#v0.1.1"
 ```
 
 ## Use
