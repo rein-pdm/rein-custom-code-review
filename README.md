@@ -7,7 +7,7 @@ It changes no code and posts nothing. The caller posts the lines.
 ## Install
 
 ```sh
-rein install -g "custom-code-review@git+https://github.com/rein-pdm/rein-custom-code-review.git#v0.1.1"
+rein install -g "custom-code-review@git+https://github.com/rein-pdm/rein-custom-code-review.git#v0.2.0"
 ```
 
 ## Use
@@ -15,14 +15,38 @@ rein install -g "custom-code-review@git+https://github.com/rein-pdm/rein-custom-
 ```ts
 import { main as customCodeReview } from "custom-code-review";
 
-const libs: Libs = await customCodeReview(pr=pr, scope=`code`);
+const check = await customCodeReview(pr=pr, scope=`code`);
 ```
 
-[main.rein](main.rein) holds the inputs, the rule and the line format.
+The caller reads three answers:
+
+- `blocking`: `yes` when a Critical line exists, else `no`.
+- `critical`: one line for each new part that a library provides, or `-`.
+- `others`: one line for each moved or edited part, and each not-checked line, or `-`.
+
+A not-checked line holds a run code, such as `(run code <id>)`. It finds the run and the cause on stderr.
+
+The agent writes a proof of each custom part. `scripts/check-proof.mjs` checks the proof against the pull request diff and prints the answers.
+
+[main.rein](main.rein) holds the inputs and the answers. [proof_task.rein](proof_task.rein) holds the rule. [scripts/errors.mjs](scripts/errors.mjs) holds the line format.
+
+## Known limits
+
+- The program cannot prove that the agent ran `scripts/check-proof.mjs`. It checks the proof file, not the run.
+- `old` is the line that the agent says the part came from. The script accepts any removed line. A wrong `old` lowers a Critical line to a Major line.
+- `checked` is the list of libraries that the agent gives. The script does not check that the agent looked at them.
+- The agent can leave out a custom part, or drop a refused part. The script checks only the parts in the proof.
+- An edit that only adds lines has no removed line, so it counts as a new part.
+- GitHub shows no changes for some files, such as a large file, and cuts a diff over its size limit. The lines that the script cannot read give a not-checked line. A part in such a file is refused, and code that moves out of it counts as new.
+- The program runs the script from the global install folder of Rein. Install it with `-g`.
+- The script needs a `gh` that has `gh api --slurp`.
 
 ## Test
 
+Install the dependencies first. The tests need `node_modules`.
+
 ```sh
+pnpm install --frozen-lockfile
 bash scripts/test.sh
 ```
 

@@ -1,6 +1,6 @@
 {
   "name": "custom-code-review",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Find custom code in a pull request that a maintained library or the standard library already provides.",
   "license": "SEE LICENSE IN LICENSE",
   "private": true,
@@ -14,8 +14,13 @@
   "files": [
     "**/*.rein",
     "README.md",
-    "rein.json"
+    "rein.json",
+    "scripts/"
   ],
+  "dependencies": {
+    "parse-diff": "0.14.0",
+    "zod": "4.6.7"
+  },
   "engines": {
     "rein": "^0.1.39"
   }

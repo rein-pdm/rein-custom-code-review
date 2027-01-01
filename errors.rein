@@ -1,0 +1,43 @@
+interface Input {
+  /** Why the check has no valid result. */
+  cause: "unsafe_pr" | "no_node" | "not_installed" | "no_dependency"
+    | "no_json" | "refused_proof";
+  /** The text before the line. */
+  lead: string;
+  /** The text after the line. */
+  tail: string;
+}
+
+/**
+ * The one text of each failure that only the program can see: the script did
+ * not run, or the agent did not copy the line of a refused proof.
+ * scripts/errors.mjs holds the script's errors, and its toLine has the same
+ * line format.
+ */
+export default function notChecked({ cause, lead, tail }: Input) {
+  switch (cause) {
+    case "unsafe_pr": return `${lead}
+      Major: libs: not checked: the pull request text
+      holds a quote, a space or a line break (run code <id>). Fix: give the
+      link of the pull request, then run the check again. ${tail}`;
+    case "no_node": return `${lead}
+      Major: libs: not checked: node is not installed
+      (run code <id>). Fix: install node, then run the check again. ${tail}`;
+    case "not_installed": return `${lead}
+      Major: libs: not checked: custom-code-review
+      is not installed in the global folder of Rein (run code <id>). Fix:
+      install it with rein install -g, then run the check again. ${tail}`;
+    case "no_dependency": return `${lead}
+      Major: libs: not checked: a dependency of the
+      script is missing (run code <id>). Fix: install custom-code-review again,
+      then run the check again. ${tail}`;
+    case "no_json": return `${lead}
+      Major: libs: not checked: the script printed no
+      JSON (run code <id>). Fix: run scripts/check-proof.mjs by hand to see the
+      cause on stderr, then run the check again. ${tail}`;
+    case "refused_proof": return `${lead}
+      Major: libs: not checked: the proof was refused
+      (run code <id>). Fix: run the check again, or review the custom
+      code by hand. ${tail}`;
+  }
+}
