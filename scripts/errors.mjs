@@ -9,8 +9,9 @@ const SHOWN = 10;
 export const LINES = /^(-|((Critical|Major): libs: (not checked|[^\s:]+:\d+): [^\n]+ Fix: [^\n]+(\n|$))+)$/;
 
 /**
- * Why a proof is refused, for the agent and for the reader of the pull request. A field message follows the
- * name of its field, as in "field fix must be a text". The other messages have the field in parentheses.
+ * Why a proof is refused, for the agent. A field message follows the name of its field, as in "field fix must
+ * be a text". The other messages have the field in parentheses. `shown` is the text for the reader of the pull
+ * request, who does not see the proof: it has the place, but no part number and no field.
  */
 export const REFUSED = {
   lineNumber: "must be a line number, 1 or more",
@@ -22,12 +23,13 @@ export const REFUSED = {
   object: "must be an object",
   list: "must be a list",
   notAdded: "the file and the line (path, line) are not an added line of the diff",
-  notRemoved: "the line that the part came from (old) is not a removed line of the diff",
+  notRemoved: "the line that the part came from (old) is not a removed line with similar text: give another pair of lines of the part, or - for a new part",
   noReason: "no library fits and no reason is given (why_none)",
   notChecked: "the chosen library (fits) is not in the list of checked libraries (checked)",
   noFix: "a library fits and no fix is given (fix)",
   noParts: "the diff adds lines, but the proof lists no custom part (parts) and gives no reason (none_reason)",
   part: (n, place, why) => `part ${n}${place ? ` (${place})` : ""} is refused: ${why}`,
+  shown: (place, why) => `${place} is refused: ${why.replace(/ \([a-z_, ]+\)/g, "")}`,
 };
 
 export class CheckError extends Error {
@@ -55,6 +57,9 @@ export class NotPullRequestError extends CheckError {
   }
 }
 
+/** An error code, such as EACCES. A code that does not match it is never shown. */
+const CODE = /^[A-Z][A-Z0-9_]*$/;
+
 const GH_CAUSES = [
   [/HTTP 404/, "GitHub did not find the pull request, or this account cannot read it", "check the link and the access"],
   [/HTTP 401|gh auth login/, "gh is not signed in to GitHub", "run gh auth login"],
@@ -67,13 +72,24 @@ const GH_CAUSES = [
   [/ENOENT/, "gh is not installed", "install gh"],
 ];
 
+/** The HTTP status, the error code, the signal or the exit code of a failed gh call, or null. */
+function ghCause(cause, detail) {
+  const http = /HTTP (\d{3})/.exec(detail);
+  if (http) return `HTTP ${http[1]}`;
+  if (CODE.test(cause.code ?? "")) return `error code ${cause.code}`;
+  if (CODE.test(cause.signal ?? "")) return `signal ${cause.signal}`;
+  if (Number.isInteger(cause.status)) return `exit code ${cause.status}`;
+  return null;
+}
+
 /** A gh call failed. */
 export class GhError extends CheckError {
   name = "GhError";
   constructor(cause) {
     const detail = String(cause.stderr || cause.message);
     const known = GH_CAUSES.find(([pattern]) => pattern.test(detail));
-    const [, message, fix] = known ?? [, "gh could not read the pull request", "find the cause on stderr by the run code"];
+    const how = ghCause(cause, detail);
+    const [, message, fix] = known ?? [, `gh could not read the pull request${how ? ` (${how})` : ""}`, "find the cause on stderr by the run code"];
     super(message, `${fix}, ${AGAIN}`, detail);
   }
 }
@@ -106,12 +122,25 @@ export class IncompleteFileListError extends CheckError {
   }
 }
 
-/** The proof, or a part of it, is refused. */
+/** The proof, or a part of it, is refused. `refused` is for the agent, and `shown` is for the reader. */
 export class RefusedProofError extends CheckError {
   name = "RefusedProofError";
-  constructor(refused, detail) {
-    super(`the custom-code check gave no valid result: ${refused.join("; ")}`, "run the check again, or review the custom code by hand.", detail);
+  constructor(refused, detail, shown = refused) {
+    super(`the custom-code check gave no valid result: ${shown.join("; ")}`, "run the check again, or review the custom code by hand.", detail);
     this.refused = refused;
+  }
+}
+
+/** The old of a part is wrong. The part is still checked, as new code. */
+export class WrongOldError extends CheckError {
+  name = "WrongOldError";
+  constructor(place, reason) {
+    super(
+      `whether ${place} is moved or edited code. No removed line with similar text was found, so it counts as new code`,
+      "if the code was moved or edited, run the check again with another line of the part.",
+      reason,
+    );
+    this.refused = [reason];
   }
 }
 
@@ -125,8 +154,9 @@ const FILE_CAUSES = {
 export class ProofFileError extends RefusedProofError {
   name = "ProofFileError";
   constructor(cause) {
-    const reason = cause instanceof SyntaxError ? "the proof file is not JSON" : FILE_CAUSES[cause.code];
-    super([reason ?? "the proof file cannot be read"], cause.message);
+    const code = CODE.test(cause.code ?? "") ? ` (error code ${cause.code})` : "";
+    const reason = cause instanceof SyntaxError ? "the proof file is not JSON" : FILE_CAUSES[cause.code] ?? `the proof file cannot be read${code}`;
+    super([reason], cause.message);
   }
 }
 
@@ -158,7 +188,8 @@ export class LineCountError extends CheckError {
 export class UnexpectedError extends CheckError {
   name = "UnexpectedError";
   constructor(cause) {
-    super("the script has a defect", "report the cause on stderr to rein-pdm/rein-custom-code-review.", cause?.stack ?? String(cause));
+    const kind = cause?.constructor?.name || "unknown";
+    super(`the script has a defect (${kind})`, "report the cause on stderr to rein-pdm/rein-custom-code-review.", cause?.stack ?? String(cause));
   }
   static from(e) {
     return e instanceof CheckError ? e : new UnexpectedError(e);

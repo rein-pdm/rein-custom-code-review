@@ -24,7 +24,7 @@ export default function proof_task({ pr }: Input) {
        more. fits: the library that provides the part, one of checked, or - when
        none fits. why_none: why none fits, when fits is -. fix: the library use
        that replaces the part, when fits is a library. old: <path>:<line> of a
-       removed line that the part moves or edits, or - for a new part.
+       removed line with text like line, or - for a new part.
        none_reason: why the added lines hold no custom part, when parts is [].
     4. Run the script, and read the JSON it prints:
        R=~/.config/rein/programs/npm/node_modules/custom-code-review
@@ -38,6 +38,9 @@ export default function proof_task({ pr }: Input) {
        no_node when node is not installed, not_installed when the folder of the
        program is missing, no_dependency when node does not find a package, or
        no_json for any other cause.
+       reason: the refused list copied as it is, joined with "; ". When no JSON
+       was printed, only the exit code and the error class, such as exit code 1,
+       error class TypeError. Otherwise -. No local path and no raw error text.
     Answer the whole Check struct as one JSON object with every field, from the
     last run of the script. Copy blocking, critical and others as they are.`;
 }
