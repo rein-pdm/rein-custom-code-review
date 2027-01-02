@@ -38,9 +38,9 @@ export default function proof_task({ pr }: Input) {
        no_node when node is not installed, not_installed when the folder of the
        program is missing, no_dependency when node does not find a package, or
        no_json for any other cause.
-       reason: the refused lines in one line, or when no JSON was printed, the
-       exit code and error class, such as exit code 1 and TypeError. No path,
-       no raw error text. Otherwise -.
+       reason: the refused list copied as it is, joined with "; ". When no JSON
+       was printed, only the exit code and the error class, such as exit code 1,
+       error class TypeError. Otherwise -. No local path and no raw error text.
     Answer the whole Check struct as one JSON object with every field, from the
     last run of the script. Copy blocking, critical and others as they are.`;
 }

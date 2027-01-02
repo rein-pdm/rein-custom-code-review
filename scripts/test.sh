@@ -26,7 +26,7 @@ walk "a finding blocks" code 'Answer blocking yes' \
   --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\",\"reason\":\"-\"}"
 walk "a refused proof is never clean" code 'Major: libs: not checked: ' \
   --answer 'main.check={"ran":true,"cause":"no_json","refused":true,"blocking":false,"critical":"-","others":"-","reason":"-"}'
-walk "a refused proof shows its reason" code 'reason: a part is refused' \
+walk "a refused proof shows its reason" code 'check gave no valid result: a part is refused' \
   --answer 'main.check={"ran":true,"cause":"no_json","refused":true,"blocking":false,"critical":"-","others":"-","reason":"a part is refused"}'
 walk "a script with no JSON shows its reason" code 'reason: exit code 1, error class TypeError' \
   --answer 'main.check={"ran":false,"cause":"no_json","refused":false,"blocking":false,"critical":"-","others":"-","reason":"exit code 1, error class TypeError"}'

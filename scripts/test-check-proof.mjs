@@ -54,6 +54,11 @@ const good = (over = {}) => ({
   path: "a.ts", line: 2, part: "helper", checked: ["lodash"], fits: "lodash", why_none: "-", fix: "use lodash", old: "-", ...over,
 });
 const proof = (parts, none_reason = "-") => ({ parts, none_reason });
+/** The refused entry and the posted line of a wrong old. No other line is posted. */
+const wrongOld = (place) => ({
+  refused: [`part 1 (${place}) is refused: the line that the part came from (old) is not a removed line with similar text: give another pair of lines of the part, or - for a new part`],
+  others: `Major: libs: not checked: whether ${place} is moved or edited code. No removed line with similar text was found, so it counts as new code (run code run-1). Fix: if the code was moved or edited, run the check again with another line of the part.`,
+});
 const CRITICAL = "Critical: libs: a.ts:2: helper: lodash provides it. Fix: use lodash";
 
 // Lines
@@ -79,19 +84,22 @@ test("an edit of a removed line is Major in others and does not block", () => {
 });
 test("a removed line with unrelated text is refused, and the part still blocks", () => {
   const r = run({ pull, files: one, proof: proof([good({ line: 3, old: "a.ts:2" })]) });
-  assert.deepEqual(r.refused, ["part 1 (a.ts:3) is refused: the line that the part came from (old) is not a removed line with similar text"]);
+  assert.deepEqual({ refused: r.refused, others: r.others }, wrongOld("a.ts:3"));
+  assert.doesNotMatch(r.others, /gave no valid result/);
   assert.equal(r.blocking, true);
   assert.equal(r.critical, "Critical: libs: a.ts:3: helper: lodash provides it. Fix: use lodash");
 });
 test("a context line as old is refused, and the part still blocks", () => {
   const r = run({ pull, files: one, proof: proof([good({ old: "a.ts:1" })]) });
-  assert.deepEqual(r.refused, ["part 1 (a.ts:2) is refused: the line that the part came from (old) is not a removed line with similar text"]);
+  assert.deepEqual({ refused: r.refused, others: r.others }, wrongOld("a.ts:2"));
+  assert.doesNotMatch(r.others, /gave no valid result/);
   assert.equal(r.blocking, true);
   assert.equal(r.critical, CRITICAL);
 });
 test("a removed line with only signs is refused, and the part still blocks", () => {
   const r = run({ pull: { additions: 1, changed_files: 1 }, files: [{ filename: "a.ts", patch: SIGNS, additions: 1 }], proof: proof([good({ line: 1, old: "a.ts:1" })]) });
-  assert.deepEqual(r.refused, ["part 1 (a.ts:1) is refused: the line that the part came from (old) is not a removed line with similar text"]);
+  assert.deepEqual({ refused: r.refused, others: r.others }, wrongOld("a.ts:1"));
+  assert.doesNotMatch(r.others, /gave no valid result/);
   assert.equal(r.blocking, true);
   assert.equal(r.critical, "Critical: libs: a.ts:1: helper: lodash provides it. Fix: use lodash");
 });
@@ -102,18 +110,29 @@ test("a part that no library fits is accepted with no line", () => {
   assert.equal(r.others, "-");
 });
 test("a renamed file takes the old name in old and the new name in path", () => {
-  const files = [{ filename: "b.ts", previous_filename: "a.ts", patch: ADD }];
-  const r = run({ pull, files, proof: proof([good({ path: "b.ts", old: "a.ts:2" }), good({ path: "b.ts", old: "b.ts:2", part: "p2" })]) });
+  const patch = `${MOVE.replace("+1,3", "+1,4")}\n+const sum = a + b + c;`;
+  const files = [{ filename: "b.ts", previous_filename: "a.ts", patch, additions: 3 }];
+  const parts = [good({ path: "b.ts", line: 3, old: "a.ts:2" }), good({ path: "b.ts", line: 4, old: "a.ts:2" }), good({ path: "b.ts", line: 4, old: "b.ts:2" })];
+  const r = run({ pull: { additions: 3, changed_files: 1 }, files, proof: proof(parts) });
   assert.deepEqual(r.refused, []);
-  assert.match(r.others, /moved or edited from a\.ts:2/);
-  assert.match(r.others, /moved or edited from b\.ts:2/);
+  assert.match(r.others, /b\.ts:3: helper, moved or edited from a\.ts:2/);
+  assert.match(r.others, /b\.ts:4: helper, moved or edited from a\.ts:2/);
+  assert.match(r.others, /b\.ts:4: helper, moved or edited from b\.ts:2/);
 });
 test("an accepted Critical stays next to a refused part", () => {
   const r = run({ pull, files: one, proof: proof([good(), good({ line: 9 })]) });
   assert.equal(r.blocking, true);
   assert.equal(r.critical, CRITICAL);
   assert.equal(r.refused.length, 1);
-  assert.match(r.others, /^Major: libs: not checked: .*part 2 \(a\.ts:9\) is refused: .* \(run code run-1\)\. Fix: run the check again, or review the custom code by hand\.$/);
+  assert.match(r.others, /^Major: libs: not checked: .*: a\.ts:9 is refused: .* \(run code run-1\)\. Fix: run the check again, or review the custom code by hand\.$/);
+});
+test("a wrong old next to a refused part gives one line for each", () => {
+  const r = run({ pull, files: one, proof: proof([good({ line: 3, old: "a.ts:2" }), good({ line: 9 })]) });
+  const [wrong, refused, ...rest] = r.others.split("\n");
+  assert.equal(wrong, wrongOld("a.ts:3").others);
+  assert.match(refused, /gave no valid result: a\.ts:9 is refused: /);
+  assert.deepEqual(rest, []);
+  assert.equal(r.refused.length, 2);
 });
 test("a non-ASCII path is matched as it is", () => {
   const files = [{ filename: "ünï/ファイル.ts", patch: ADD }];
@@ -121,25 +140,25 @@ test("a non-ASCII path is matched as it is", () => {
   assert.equal(r.critical, "Critical: libs: ünï/ファイル.ts:2: helper: lodash provides it. Fix: use lodash");
 });
 
-// Refusals of a part
+// Refusals of a part: the agent gets the part number and the field, and the reader gets only the place.
 const refusals = [
   ["empty checked", good({ checked: [] }), "part 1 is refused: field checked must name one library or more"],
-  ["fits not in checked", good({ fits: "x" }), "part 1 (a.ts:2) is refused: the chosen library (fits) is not in the list of checked libraries (checked)"],
-  ["no fits and no why_none", good({ fits: "-", why_none: "-" }), "part 1 (a.ts:2) is refused: no library fits and no reason is given (why_none)"],
-  ["no fits and blank why_none", good({ fits: "-", why_none: " " }), "part 1 (a.ts:2) is refused: no library fits and no reason is given (why_none)"],
-  ["fits and no fix", good({ fix: "-" }), "part 1 (a.ts:2) is refused: a library fits and no fix is given (fix)"],
-  ["fits and blank fix", good({ fix: "" }), "part 1 (a.ts:2) is refused: a library fits and no fix is given (fix)"],
+  ["fits not in checked", good({ fits: "x" }), "part 1 (a.ts:2) is refused: the chosen library (fits) is not in the list of checked libraries (checked)", "a.ts:2 is refused: the chosen library is not in the list of checked libraries"],
+  ["no fits and no why_none", good({ fits: "-", why_none: "-" }), "part 1 (a.ts:2) is refused: no library fits and no reason is given (why_none)", "a.ts:2 is refused: no library fits and no reason is given"],
+  ["no fits and blank why_none", good({ fits: "-", why_none: " " }), "part 1 (a.ts:2) is refused: no library fits and no reason is given (why_none)", "a.ts:2 is refused: no library fits and no reason is given"],
+  ["fits and no fix", good({ fix: "-" }), "part 1 (a.ts:2) is refused: a library fits and no fix is given (fix)", "a.ts:2 is refused: a library fits and no fix is given"],
+  ["fits and blank fix", good({ fix: "" }), "part 1 (a.ts:2) is refused: a library fits and no fix is given (fix)", "a.ts:2 is refused: a library fits and no fix is given"],
   ["a - among checked", good({ checked: ["-"], fits: "-", why_none: "x" }), "part 1 is refused: field checked item 1 must not be blank or -"],
   ["a line break in a text", good({ part: "a\nb" }), "part 1 is refused: field part must have no line break"],
-  ["a line that is not added", good({ line: 1 }), "part 1 (a.ts:1) is refused: the file and the line (path, line) are not an added line of the diff"],
-  ["a path that is not in the diff", good({ path: "b.ts" }), "part 1 (b.ts:2) is refused: the file and the line (path, line) are not an added line of the diff"],
+  ["a line that is not added", good({ line: 1 }), "part 1 (a.ts:1) is refused: the file and the line (path, line) are not an added line of the diff", "a.ts:1 is refused: the file and the line are not an added line of the diff"],
+  ["a path that is not in the diff", good({ path: "b.ts" }), "part 1 (b.ts:2) is refused: the file and the line (path, line) are not an added line of the diff", "b.ts:2 is refused: the file and the line are not an added line of the diff"],
 ];
-for (const [name, part, want] of refusals) {
+for (const [name, part, want, shown = want] of refusals) {
   test(`refuses ${name}`, () => {
     const r = run({ pull, files: one, proof: proof([part]) });
     assert.deepEqual(r.refused, [want]);
     assert.equal(r.blocking, false);
-    assert.ok(r.others.startsWith(`Major: libs: not checked: the custom-code check gave no valid result: ${want} (run code run-1).`), r.others);
+    assert.ok(r.others.startsWith(`Major: libs: not checked: the custom-code check gave no valid result: ${shown} (run code run-1).`), r.others);
   });
 }
 test("empty parts with no none_reason refuse when the diff adds lines", () => {

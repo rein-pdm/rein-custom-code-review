@@ -46,7 +46,8 @@ export default function notChecked({ cause, reason, lead }: Input) {
       Put the output of printenv CLAUDE_CODE_SESSION_ID in place of <id>,
       or of date +%s-$$ when that is empty.`;
     case "refused_proof": return `${lead}
-      Major: libs: not checked: the proof was refused, reason: ${reason}
+      Major: libs: not checked: the custom-code
+      check gave no valid result: ${reason}
       (run code <id>). Fix: run the check again, or review the custom
       code by hand.
       Put the output of printenv CLAUDE_CODE_SESSION_ID in place of <id>,

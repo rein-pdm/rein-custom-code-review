@@ -33,7 +33,7 @@ The agent writes a proof of each custom part. `scripts/check-proof.mjs` checks t
 ## Known limits
 
 - The program cannot prove that the agent ran `scripts/check-proof.mjs`. It checks the proof file, not the run.
-- `old` is the line that the agent says the part came from. The script accepts it only when it is a removed line whose text is alike the part's line: a score of 0.5 or more on letters and digits. Short common lines can pass: `const a = 1;` and `const b = 2;` score 0.67. An agent can still choose a wrong removed line with similar text. A wrong `old` is refused and the part still blocks as a new part.
+- `old` is the line that the agent says the part came from. It must be a removed line whose text is similar to the line of the part. Short common lines can pass, and an agent can choose a wrong removed line with similar text. A correct edit that changes most of a line can be refused. When the script refuses `old`, it counts the part as new, so the part blocks if a library provides it.
 - `checked` is the list of libraries that the agent gives. The script does not check that the agent looked at them.
 - The agent can leave out a custom part, or drop a refused part. The script checks only the parts in the proof.
 - An edit that only adds lines has no removed line, so it counts as a new part.

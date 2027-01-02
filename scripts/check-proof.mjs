@@ -19,6 +19,7 @@ import {
   RefusedProofError,
   UnexpectedError,
   UnreadLinesError,
+  WrongOldError,
 } from "./errors.mjs";
 
 const MAX_BUFFER = 256 * 1024 * 1024;
@@ -150,7 +151,10 @@ function readDiff(files, additions) {
 /** Letters and digits only: two lines are alike by these. */
 const alphanumeric = (s) => s.replace(/[^\p{L}\p{N}]/gu, "");
 
-/** Two lines are alike when each has 2 or more letters or digits and their score is 0.5 or more. */
+/**
+ * Two lines are alike when each has 2 or more letters or digits and their score is 0.5 or more.
+ * Short common lines can pass: `const a = 1;` and `const b = 2;` score 0.67.
+ */
 function alike(a, b) {
   const [x, y] = [alphanumeric(a), alphanumeric(b)];
   return x.length >= 2 && y.length >= 2 && stringSimilarity(x, y) >= 0.5;
@@ -186,6 +190,7 @@ function check(pr, proofPath) {
   const proof = readProof(proofPath);
   const diff = readDiff(files, pull.additions);
   const refused = [];
+  const shown = [];
   const critical = [];
   const others = [];
   const errors = [];
@@ -193,21 +198,26 @@ function check(pr, proofPath) {
     const r = Part.safeParse(raw);
     const why = r.success ? reasonOf(r.data, diff) : problemOf(r.error, "it");
     if (why) {
-      refused.push(REFUSED.part(i + 1, r.success && placeOf(r.data), why));
+      const place = r.success && placeOf(r.data);
+      const reason = REFUSED.part(i + 1, place, why);
+      refused.push(reason);
+      shown.push(place ? REFUSED.shown(place, why) : reason);
       return;
     }
     // A wrong old is refused, and the part becomes a new part, so a part that a library provides still blocks.
     let part = r.data;
     if (!oldFits(part, diff)) {
-      refused.push(REFUSED.part(i + 1, placeOf(part), REFUSED.notRemoved));
+      const place = placeOf(part);
+      errors.push(new WrongOldError(place, REFUSED.part(i + 1, place, REFUSED.notRemoved)));
       part = { ...part, old: "-" };
     }
     if (part.fits !== "-") (part.old === "-" ? critical : others).push(lineOf(part));
   });
   if (proof.parts.length === 0 && pull.additions > 0 && !text.safeParse(proof.none_reason).success) {
     refused.push(REFUSED.noParts);
+    shown.push(REFUSED.noParts);
   }
-  if (refused.length) errors.push(new RefusedProofError(refused));
+  if (refused.length) errors.push(new RefusedProofError(refused, refused.join("; "), shown));
   if (diff.unread.length) {
     errors.push(new UnreadLinesError(diff.counted, pull.additions, diff.unread));
   } else if (diff.counted !== pull.additions) {

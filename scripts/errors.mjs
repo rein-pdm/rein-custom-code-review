@@ -9,8 +9,9 @@ const SHOWN = 10;
 export const LINES = /^(-|((Critical|Major): libs: (not checked|[^\s:]+:\d+): [^\n]+ Fix: [^\n]+(\n|$))+)$/;
 
 /**
- * Why a proof is refused, for the agent and for the reader of the pull request. A field message follows the
- * name of its field, as in "field fix must be a text". The other messages have the field in parentheses.
+ * Why a proof is refused, for the agent. A field message follows the name of its field, as in "field fix must
+ * be a text". The other messages have the field in parentheses. `shown` is the text for the reader of the pull
+ * request, who does not see the proof: it has the place, but no part number and no field.
  */
 export const REFUSED = {
   lineNumber: "must be a line number, 1 or more",
@@ -22,12 +23,13 @@ export const REFUSED = {
   object: "must be an object",
   list: "must be a list",
   notAdded: "the file and the line (path, line) are not an added line of the diff",
-  notRemoved: "the line that the part came from (old) is not a removed line with similar text",
+  notRemoved: "the line that the part came from (old) is not a removed line with similar text: give another pair of lines of the part, or - for a new part",
   noReason: "no library fits and no reason is given (why_none)",
   notChecked: "the chosen library (fits) is not in the list of checked libraries (checked)",
   noFix: "a library fits and no fix is given (fix)",
   noParts: "the diff adds lines, but the proof lists no custom part (parts) and gives no reason (none_reason)",
   part: (n, place, why) => `part ${n}${place ? ` (${place})` : ""} is refused: ${why}`,
+  shown: (place, why) => `${place} is refused: ${why.replace(/ \([a-z_, ]+\)/g, "")}`,
 };
 
 export class CheckError extends Error {
@@ -120,12 +122,25 @@ export class IncompleteFileListError extends CheckError {
   }
 }
 
-/** The proof, or a part of it, is refused. */
+/** The proof, or a part of it, is refused. `refused` is for the agent, and `shown` is for the reader. */
 export class RefusedProofError extends CheckError {
   name = "RefusedProofError";
-  constructor(refused, detail) {
-    super(`the custom-code check gave no valid result: ${refused.join("; ")}`, "run the check again, or review the custom code by hand.", detail);
+  constructor(refused, detail, shown = refused) {
+    super(`the custom-code check gave no valid result: ${shown.join("; ")}`, "run the check again, or review the custom code by hand.", detail);
     this.refused = refused;
+  }
+}
+
+/** The old of a part is wrong. The part is still checked, as new code. */
+export class WrongOldError extends CheckError {
+  name = "WrongOldError";
+  constructor(place, reason) {
+    super(
+      `whether ${place} is moved or edited code. No removed line with similar text was found, so it counts as new code`,
+      "if the code was moved or edited, run the check again with another line of the part.",
+      reason,
+    );
+    this.refused = [reason];
   }
 }
 
