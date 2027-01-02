@@ -2,10 +2,10 @@ interface Input {
   /** Why the check has no valid result. */
   cause: "unsafe_pr" | "no_node" | "not_installed" | "no_dependency"
     | "no_json" | "refused_proof";
+  /** The reason of the last run, shown for refused_proof and no_json. */
+  reason: string;
   /** The text before the line. */
   lead: string;
-  /** The text after the line. */
-  tail: string;
 }
 
 /**
@@ -14,30 +14,42 @@ interface Input {
  * scripts/errors.mjs holds the script's errors, and its toLine has the same
  * line format.
  */
-export default function notChecked({ cause, lead, tail }: Input) {
+export default function notChecked({ cause, reason, lead }: Input) {
   switch (cause) {
     case "unsafe_pr": return `${lead}
       Major: libs: not checked: the pull request text
       holds a quote, a space or a line break (run code <id>). Fix: give the
-      link of the pull request, then run the check again. ${tail}`;
+      link of the pull request, then run the check again.
+      Put the output of printenv CLAUDE_CODE_SESSION_ID in place of <id>,
+      or of date +%s-$$ when that is empty.`;
     case "no_node": return `${lead}
       Major: libs: not checked: node is not installed
-      (run code <id>). Fix: install node, then run the check again. ${tail}`;
+      (run code <id>). Fix: install node, then run the check again.
+      Put the output of printenv CLAUDE_CODE_SESSION_ID in place of <id>,
+      or of date +%s-$$ when that is empty.`;
     case "not_installed": return `${lead}
       Major: libs: not checked: custom-code-review
       is not installed in the global folder of Rein (run code <id>). Fix:
-      install it with rein install -g, then run the check again. ${tail}`;
+      install it with rein install -g, then run the check again.
+      Put the output of printenv CLAUDE_CODE_SESSION_ID in place of <id>,
+      or of date +%s-$$ when that is empty.`;
     case "no_dependency": return `${lead}
       Major: libs: not checked: a dependency of the
       script is missing (run code <id>). Fix: install custom-code-review again,
-      then run the check again. ${tail}`;
+      then run the check again.
+      Put the output of printenv CLAUDE_CODE_SESSION_ID in place of <id>,
+      or of date +%s-$$ when that is empty.`;
     case "no_json": return `${lead}
-      Major: libs: not checked: the script printed no
-      JSON (run code <id>). Fix: run scripts/check-proof.mjs by hand to see the
-      cause on stderr, then run the check again. ${tail}`;
+      Major: libs: not checked: the script printed no JSON, reason: ${reason}
+      (run code <id>). Fix: run scripts/check-proof.mjs by hand to see the
+      cause on stderr, then run the check again.
+      Put the output of printenv CLAUDE_CODE_SESSION_ID in place of <id>,
+      or of date +%s-$$ when that is empty.`;
     case "refused_proof": return `${lead}
-      Major: libs: not checked: the proof was refused
+      Major: libs: not checked: the proof was refused, reason: ${reason}
       (run code <id>). Fix: run the check again, or review the custom
-      code by hand. ${tail}`;
+      code by hand.
+      Put the output of printenv CLAUDE_CODE_SESSION_ID in place of <id>,
+      or of date +%s-$$ when that is empty.`;
   }
 }

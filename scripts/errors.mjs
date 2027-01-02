@@ -22,7 +22,7 @@ export const REFUSED = {
   object: "must be an object",
   list: "must be a list",
   notAdded: "the file and the line (path, line) are not an added line of the diff",
-  notRemoved: "the line that the part came from (old) is not a removed line of the diff",
+  notRemoved: "the line that the part came from (old) is not a removed line with similar text",
   noReason: "no library fits and no reason is given (why_none)",
   notChecked: "the chosen library (fits) is not in the list of checked libraries (checked)",
   noFix: "a library fits and no fix is given (fix)",
@@ -55,6 +55,9 @@ export class NotPullRequestError extends CheckError {
   }
 }
 
+/** An error code, such as EACCES. A code that does not match it is never shown. */
+const CODE = /^[A-Z][A-Z0-9_]*$/;
+
 const GH_CAUSES = [
   [/HTTP 404/, "GitHub did not find the pull request, or this account cannot read it", "check the link and the access"],
   [/HTTP 401|gh auth login/, "gh is not signed in to GitHub", "run gh auth login"],
@@ -67,13 +70,24 @@ const GH_CAUSES = [
   [/ENOENT/, "gh is not installed", "install gh"],
 ];
 
+/** The HTTP status, the error code, the signal or the exit code of a failed gh call, or null. */
+function ghCause(cause, detail) {
+  const http = /HTTP (\d{3})/.exec(detail);
+  if (http) return `HTTP ${http[1]}`;
+  if (CODE.test(cause.code ?? "")) return `error code ${cause.code}`;
+  if (CODE.test(cause.signal ?? "")) return `signal ${cause.signal}`;
+  if (Number.isInteger(cause.status)) return `exit code ${cause.status}`;
+  return null;
+}
+
 /** A gh call failed. */
 export class GhError extends CheckError {
   name = "GhError";
   constructor(cause) {
     const detail = String(cause.stderr || cause.message);
     const known = GH_CAUSES.find(([pattern]) => pattern.test(detail));
-    const [, message, fix] = known ?? [, "gh could not read the pull request", "find the cause on stderr by the run code"];
+    const how = ghCause(cause, detail);
+    const [, message, fix] = known ?? [, `gh could not read the pull request${how ? ` (${how})` : ""}`, "find the cause on stderr by the run code"];
     super(message, `${fix}, ${AGAIN}`, detail);
   }
 }
@@ -125,8 +139,9 @@ const FILE_CAUSES = {
 export class ProofFileError extends RefusedProofError {
   name = "ProofFileError";
   constructor(cause) {
-    const reason = cause instanceof SyntaxError ? "the proof file is not JSON" : FILE_CAUSES[cause.code];
-    super([reason ?? "the proof file cannot be read"], cause.message);
+    const code = CODE.test(cause.code ?? "") ? ` (error code ${cause.code})` : "";
+    const reason = cause instanceof SyntaxError ? "the proof file is not JSON" : FILE_CAUSES[cause.code] ?? `the proof file cannot be read${code}`;
+    super([reason], cause.message);
   }
 }
 
@@ -158,7 +173,8 @@ export class LineCountError extends CheckError {
 export class UnexpectedError extends CheckError {
   name = "UnexpectedError";
   constructor(cause) {
-    super("the script has a defect", "report the cause on stderr to rein-pdm/rein-custom-code-review.", cause?.stack ?? String(cause));
+    const kind = cause?.constructor?.name || "unknown";
+    super(`the script has a defect (${kind})`, "report the cause on stderr to rein-pdm/rein-custom-code-review.", cause?.stack ?? String(cause));
   }
   static from(e) {
     return e instanceof CheckError ? e : new UnexpectedError(e);

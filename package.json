@@ -1,6 +1,6 @@
 {
   "name": "custom-code-review",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Find custom code in a pull request that a maintained library or the standard library already provides.",
   "license": "SEE LICENSE IN LICENSE",
   "private": true,
@@ -19,6 +19,7 @@
   ],
   "dependencies": {
     "parse-diff": "0.14.0",
+    "string-similarity-js": "2.1.4",
     "zod": "4.6.7"
   },
   "engines": {

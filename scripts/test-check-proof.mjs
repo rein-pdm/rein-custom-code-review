@@ -6,11 +6,15 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { LINES } from "./errors.mjs";
+import { GhError, LINES, ProofFileError, UnexpectedError } from "./errors.mjs";
 
 const SCRIPT = new URL("./check-proof.mjs", import.meta.url).pathname;
-// Old line 2 "-x" is removed; new lines 2 and 3 "+y" and "+z" are added.
-const ADD = "@@ -1,2 +1,3 @@\n ctx\n-x\n+y\n+z\n\\ No newline at end of file";
+// Old line 2 "const sum = a + b;" is removed. New line 2 is its edit, and new line 3 is unrelated to it.
+const ADD = "@@ -1,2 +1,3 @@\n ctx\n-const sum = a + b;\n+const sum = a + b + c;\n+if (!ready) return;\n\\ No newline at end of file";
+// Added line 3 is the removed line 2 again: an exact move.
+const MOVE = "@@ -1,2 +1,3 @@\n ctx\n-const sum = a + b;\n+const n = 2;\n+const sum = a + b;";
+// A removed "});" and an added "});": the lines have no letter or digit.
+const SIGNS = "@@ -1 +1 @@\n-});\n+});";
 const GH = `#!/bin/sh
 echo "$*" >> "$STUB_DIR/calls"
 [ -f "$STUB_DIR/fail" ] && { cat "$STUB_DIR/fail" >&2; exit 1; }
@@ -60,11 +64,36 @@ test("a new part that a library provides is Critical and blocks", () => {
   assert.equal(r.critical, CRITICAL);
   assert.equal(r.others, "-");
 });
-test("a moved part is Major in others and does not block", () => {
-  const r = run({ pull, files: one, proof: proof([good({ line: 3, old: "a.ts:2", part: "moved" })]) });
+test("an exact move is Major in others and does not block", () => {
+  const r = run({ pull, files: [{ filename: "a.ts", patch: MOVE }], proof: proof([good({ line: 3, old: "a.ts:2", part: "moved" })]) });
+  assert.deepEqual(r.refused, []);
   assert.equal(r.blocking, false);
   assert.equal(r.critical, "-");
   assert.equal(r.others, "Major: libs: a.ts:3: moved, moved or edited from a.ts:2: lodash provides it. Fix: use lodash");
+});
+test("an edit of a removed line is Major in others and does not block", () => {
+  const r = run({ pull, files: one, proof: proof([good({ old: "a.ts:2", part: "edited" })]) });
+  assert.deepEqual(r.refused, []);
+  assert.equal(r.blocking, false);
+  assert.equal(r.others, "Major: libs: a.ts:2: edited, moved or edited from a.ts:2: lodash provides it. Fix: use lodash");
+});
+test("a removed line with unrelated text is refused, and the part still blocks", () => {
+  const r = run({ pull, files: one, proof: proof([good({ line: 3, old: "a.ts:2" })]) });
+  assert.deepEqual(r.refused, ["part 1 (a.ts:3) is refused: the line that the part came from (old) is not a removed line with similar text"]);
+  assert.equal(r.blocking, true);
+  assert.equal(r.critical, "Critical: libs: a.ts:3: helper: lodash provides it. Fix: use lodash");
+});
+test("a context line as old is refused, and the part still blocks", () => {
+  const r = run({ pull, files: one, proof: proof([good({ old: "a.ts:1" })]) });
+  assert.deepEqual(r.refused, ["part 1 (a.ts:2) is refused: the line that the part came from (old) is not a removed line with similar text"]);
+  assert.equal(r.blocking, true);
+  assert.equal(r.critical, CRITICAL);
+});
+test("a removed line with only signs is refused, and the part still blocks", () => {
+  const r = run({ pull: { additions: 1, changed_files: 1 }, files: [{ filename: "a.ts", patch: SIGNS, additions: 1 }], proof: proof([good({ line: 1, old: "a.ts:1" })]) });
+  assert.deepEqual(r.refused, ["part 1 (a.ts:1) is refused: the line that the part came from (old) is not a removed line with similar text"]);
+  assert.equal(r.blocking, true);
+  assert.equal(r.critical, "Critical: libs: a.ts:1: helper: lodash provides it. Fix: use lodash");
 });
 test("a part that no library fits is accepted with no line", () => {
   const r = run({ pull, files: one, proof: proof([good({ fits: "-", why_none: "no library does this" })]) });
@@ -74,7 +103,7 @@ test("a part that no library fits is accepted with no line", () => {
 });
 test("a renamed file takes the old name in old and the new name in path", () => {
   const files = [{ filename: "b.ts", previous_filename: "a.ts", patch: ADD }];
-  const r = run({ pull, files, proof: proof([good({ path: "b.ts", old: "a.ts:2" }), good({ path: "b.ts", line: 3, old: "b.ts:2", part: "p2" })]) });
+  const r = run({ pull, files, proof: proof([good({ path: "b.ts", old: "a.ts:2" }), good({ path: "b.ts", old: "b.ts:2", part: "p2" })]) });
   assert.deepEqual(r.refused, []);
   assert.match(r.others, /moved or edited from a\.ts:2/);
   assert.match(r.others, /moved or edited from b\.ts:2/);
@@ -104,7 +133,6 @@ const refusals = [
   ["a line break in a text", good({ part: "a\nb" }), "part 1 is refused: field part must have no line break"],
   ["a line that is not added", good({ line: 1 }), "part 1 (a.ts:1) is refused: the file and the line (path, line) are not an added line of the diff"],
   ["a path that is not in the diff", good({ path: "b.ts" }), "part 1 (b.ts:2) is refused: the file and the line (path, line) are not an added line of the diff"],
-  ["old is a context line", good({ old: "a.ts:1" }), "part 1 (a.ts:2) is refused: the line that the part came from (old) is not a removed line of the diff"],
 ];
 for (const [name, part, want] of refusals) {
   test(`refuses ${name}`, () => {
@@ -269,4 +297,21 @@ test("100 or more changed files make the same gh calls as a small pull request",
   assert.equal(big.calls.length, small.calls.length);
   assert.equal(big.calls.length, 2);
   assert.equal(big.critical, CRITICAL);
+});
+
+// Causes: a short, safe text. The raw text stays on stderr, and no text shows undefined.
+test("a gh error that no pattern names shows its HTTP status, error code, signal or exit code", () => {
+  assert.equal(new GhError({ stderr: "gh: boom (HTTP 418) /secret" }).message, "gh could not read the pull request (HTTP 418)");
+  assert.equal(new GhError({ code: "EACCES", message: "/secret" }).message, "gh could not read the pull request (error code EACCES)");
+  assert.equal(new GhError({ signal: "SIGTERM", message: "/secret" }).message, "gh could not read the pull request (signal SIGTERM)");
+  assert.equal(new GhError({ status: 2, message: "/secret" }).message, "gh could not read the pull request (exit code 2)");
+  assert.equal(new GhError({ message: "/secret" }).message, "gh could not read the pull request");
+});
+test("a proof file error with an error code that no cause names shows the code", () => {
+  assert.deepEqual(new ProofFileError(Object.assign(new Error("/secret"), { code: "ELOOP" })).refused, ["the proof file cannot be read (error code ELOOP)"]);
+  assert.deepEqual(new ProofFileError(new Error("/secret")).refused, ["the proof file cannot be read"]);
+});
+test("a defect of the script shows the class of its error", () => {
+  assert.equal(new UnexpectedError(new TypeError("/secret")).message, "the script has a defect (TypeError)");
+  assert.equal(new UnexpectedError(null).message, "the script has a defect (unknown)");
 });

@@ -22,6 +22,8 @@ interface Check {
   critical: string;
   /** The others field of the last run of the script, copied as it is. */
   others: string;
+  /** Why the last run has no valid result, on one line with no path, or -. */
+  reason: string;
 }
 
 /**
@@ -42,17 +44,14 @@ export default async function main({ pr, scope }: Input) {
 
   if (!check.ran) {
     return notChecked(cause=check.cause, lead=`Answer blocking no,
-      critical -, and others as this text on one line:`, tail=`Put the output
-      of printenv CLAUDE_CODE_SESSION_ID in place of <id>, or of date +%s-$$
-      when that is empty.`);
+      critical -, and others as this text on one line:`, reason=check.reason);
   }
 
   if (check.refused && check.blocking) {
-    return notChecked(cause="refused_proof", lead=`Answer blocking yes, critical
+    return notChecked(cause="refused_proof", reason=check.reason,
+      lead=`Answer blocking yes, critical
       as ${check.critical}, and others as ${check.others}. Copy each line as it
-      is. When others is -, answer others as this text on one line:`,
-      tail=`Put the output of printenv CLAUDE_CODE_SESSION_ID in place of <id>,
-      or of date +%s-$$ when that is empty.`);
+      is. When others is -, answer others as this text on one line:`);
   }
 
   if (check.blocking) {
@@ -61,11 +60,10 @@ export default async function main({ pr, scope }: Input) {
   }
 
   if (check.refused) {
-    return notChecked(cause="refused_proof", lead=`Answer blocking no, critical
+    return notChecked(cause="refused_proof", reason=check.reason,
+      lead=`Answer blocking no, critical
       as ${check.critical}, and others as ${check.others}. Copy each line as it
-      is. When others is -, answer others as this text on one line:`,
-      tail=`Put the output of printenv CLAUDE_CODE_SESSION_ID in place of <id>,
-      or of date +%s-$$ when that is empty.`);
+      is. When others is -, answer others as this text on one line:`);
   }
 
   return `Answer blocking no, critical as ${check.critical}, and others as

@@ -7,7 +7,7 @@ It changes no code and posts nothing. The caller posts the lines.
 ## Install
 
 ```sh
-rein install -g "custom-code-review@git+https://github.com/rein-pdm/rein-custom-code-review.git#v0.2.0"
+rein install -g "custom-code-review@git+https://github.com/rein-pdm/rein-custom-code-review.git#v0.2.1"
 ```
 
 ## Use
@@ -33,7 +33,7 @@ The agent writes a proof of each custom part. `scripts/check-proof.mjs` checks t
 ## Known limits
 
 - The program cannot prove that the agent ran `scripts/check-proof.mjs`. It checks the proof file, not the run.
-- `old` is the line that the agent says the part came from. The script accepts any removed line. A wrong `old` lowers a Critical line to a Major line.
+- `old` is the line that the agent says the part came from. The script accepts it only when it is a removed line whose text is alike the part's line: a score of 0.5 or more on letters and digits. Short common lines can pass: `const a = 1;` and `const b = 2;` score 0.67. An agent can still choose a wrong removed line with similar text. A wrong `old` is refused and the part still blocks as a new part.
 - `checked` is the list of libraries that the agent gives. The script does not check that the agent looked at them.
 - The agent can leave out a custom part, or drop a refused part. The script checks only the parts in the proof.
 - An edit that only adds lines has no removed line, so it counts as a new part.

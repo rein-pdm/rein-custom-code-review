@@ -19,20 +19,24 @@ line='Critical: libs: retry.ts:3: retry loop: p-retry provides it. Fix: use p-re
 walk "pictures and docs ask nothing" pictures_docs '"kind":"done"'
 walk "code asks for the proof" code '"key":"main.check"'
 walk "no custom code gives -" code 'Answer blocking no, critical as -, and others as\n-.' \
-  --answer 'main.check={"ran":true,"cause":"no_json","refused":false,"blocking":false,"critical":"-","others":"-"}'
+  --answer 'main.check={"ran":true,"cause":"no_json","refused":false,"blocking":false,"critical":"-","others":"-","reason":"-"}'
 walk "a finding reaches the caller" code "$line" \
-  --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
+  --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\",\"reason\":\"-\"}"
 walk "a finding blocks" code 'Answer blocking yes' \
-  --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
+  --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":false,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\",\"reason\":\"-\"}"
 walk "a refused proof is never clean" code 'Major: libs: not checked: ' \
-  --answer 'main.check={"ran":true,"cause":"no_json","refused":true,"blocking":false,"critical":"-","others":"-"}'
+  --answer 'main.check={"ran":true,"cause":"no_json","refused":true,"blocking":false,"critical":"-","others":"-","reason":"-"}'
+walk "a refused proof shows its reason" code 'reason: a part is refused' \
+  --answer 'main.check={"ran":true,"cause":"no_json","refused":true,"blocking":false,"critical":"-","others":"-","reason":"a part is refused"}'
+walk "a script with no JSON shows its reason" code 'reason: exit code 1, error class TypeError' \
+  --answer 'main.check={"ran":false,"cause":"no_json","refused":false,"blocking":false,"critical":"-","others":"-","reason":"exit code 1, error class TypeError"}'
 for want in 'Answer blocking yes' 'Major: libs: not checked: '; do
   walk "a refused proof that blocks is never clean" code "$want" \
-    --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":true,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\"}"
+    --answer "main.check={\"ran\":true,\"cause\":\"no_json\",\"refused\":true,\"blocking\":true,\"critical\":\"$line\",\"others\":\"-\",\"reason\":\"-\"}"
 done
 for cause in unsafe_pr no_node not_installed no_dependency no_json; do
   walk "a script that did not run is never clean: $cause" code 'Major: libs: not checked: ' \
-    --answer "main.check={\"ran\":false,\"cause\":\"$cause\",\"refused\":false,\"blocking\":false,\"critical\":\"-\",\"others\":\"-\"}"
+    --answer "main.check={\"ran\":false,\"cause\":\"$cause\",\"refused\":false,\"blocking\":false,\"critical\":\"-\",\"others\":\"-\",\"reason\":\"-\"}"
 done
 
 node --test --test-reporter=dot scripts/test-check-proof.mjs || fail "the check-proof tests did not pass: see the lines above, and check that node is installed"
